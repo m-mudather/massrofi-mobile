@@ -1,0 +1,11 @@
+{
+	"ios": {
+		"CFBundleDisplayName": "Masareefi",
+		"NSPhotoLibraryUsageDescription": "Masareefi uses your photos for receipts, profile pictures, and feedback.",
+		"NSCameraUsageDescription": "Masareefi uses your camera to capture receipts.",
+		"NSFaceIDUsageDescription": "Masareefi uses Face ID to protect your financial data."
+	},
+	"android": {
+		"app_name": "مصاريفي – Masareefi"
+	}
+}

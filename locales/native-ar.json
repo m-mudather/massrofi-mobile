@@ -1,0 +1,11 @@
+{
+	"ios": {
+		"CFBundleDisplayName": "مصاريفي",
+		"NSPhotoLibraryUsageDescription": "يستخدم مصاريفي صورك لإرفاق الإيصالات وتغيير صورة الملف الشخصي وإرسال الملاحظات.",
+		"NSCameraUsageDescription": "يستخدم مصاريفي الكاميرا لتصوير الإيصالات.",
+		"NSFaceIDUsageDescription": "يستخدم مصاريفي بصمة الوجه لحماية بياناتك المالية."
+	},
+	"android": {
+		"app_name": "مصاريفي – Masareefi"
+	}
+}

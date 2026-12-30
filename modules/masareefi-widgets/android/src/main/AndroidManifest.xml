@@ -1,0 +1,26 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <receiver
+      android:name=".QuickAddWidget"
+      android:exported="false"
+      android:label="@string/masareefi_quick_add_widget">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/masareefi_quick_add_widget" />
+    </receiver>
+    <receiver
+      android:name=".ExpenseSummaryWidget"
+      android:exported="false"
+      android:label="@string/masareefi_summary_widget">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/masareefi_summary_widget" />
+    </receiver>
+  </application>
+</manifest>

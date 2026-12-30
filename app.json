@@ -1,0 +1,126 @@
+{
+	"expo": {
+		"name": "مصاريفي – Masareefi",
+		"slug": "masareefi",
+		"owner": "nami-lab",
+		"scheme": "masareefi",
+		"version": "1.0.0",
+		"orientation": "portrait",
+		"icon": "./assets/icon.png",
+		"userInterfaceStyle": "automatic",
+		"backgroundColor": "#f5f8f7",
+		"ios": {
+			"supportsTablet": true,
+			"bundleIdentifier": "com.namilab.masareefi",
+			"buildNumber": "1",
+			"infoPlist": {
+				"CFBundleAllowMixedLocalizations": true,
+				"CFBundleLocalizations": [
+					"ar",
+					"en"
+				]
+			}
+		},
+		"android": {
+			"package": "com.namilab.masareefi",
+			"versionCode": 1,
+			"allowBackup": false,
+			"adaptiveIcon": {
+				"foregroundImage": "./assets/android-icon-foreground.png",
+				"monochromeImage": "./assets/android-icon-monochrome.png",
+				"backgroundColor": "#0a7a5c"
+			},
+			"permissions": [
+				"android.permission.INTERNET",
+				"android.permission.ACCESS_NETWORK_STATE",
+				"android.permission.CAMERA",
+				"android.permission.POST_NOTIFICATIONS",
+				"android.permission.USE_BIOMETRIC",
+				"com.android.vending.BILLING",
+				"android.permission.USE_FINGERPRINT"
+			],
+			"blockedPermissions": [
+				"android.permission.RECORD_AUDIO",
+				"android.permission.READ_MEDIA_IMAGES",
+				"android.permission.READ_MEDIA_VIDEO"
+			]
+		},
+		"web": {
+			"favicon": "./assets/favicon.png",
+			"bundler": "metro"
+		},
+		"locales": {
+			"ar": "./locales/native-ar.json",
+			"en": "./locales/native-en.json"
+		},
+		"plugins": [
+			[
+				"expo-splash-screen",
+				{
+					"backgroundColor": "#0a7a5c",
+					"image": "./assets/splash-icon.png",
+					"imageWidth": 200,
+					"resizeMode": "contain"
+				}
+			],
+			[
+				"expo-sqlite",
+				{
+					"useSQLCipher": true
+				}
+			],
+			[
+				"expo-secure-store",
+				{
+					"faceIDPermission": "Masareefi uses Face ID to protect your financial data."
+				}
+			],
+			[
+				"expo-localization",
+				{
+					"supportsRTL": true,
+					"forcesRTL": false,
+					"supportedLocales": [
+						"ar",
+						"en"
+					]
+				}
+			],
+			[
+				"expo-local-authentication",
+				{
+					"faceIDPermission": "Masareefi uses Face ID to protect your financial data."
+				}
+			],
+			[
+				"expo-image-picker",
+				{
+					"photosPermission": "Masareefi uses your photos for receipts, profile pictures, and feedback.",
+					"cameraPermission": "Masareefi uses your camera to capture receipts.",
+					"microphonePermission": false
+				}
+			],
+			"expo-font",
+			[
+				"expo-notifications",
+				{
+					"icon": "./assets/notification-icon.png",
+					"color": "#0a7a5c",
+					"defaultChannel": "masareefi-reminders"
+				}
+			],
+			"expo-background-task",
+			"expo-task-manager",
+			"expo-web-browser",
+			"expo-iap"
+		],
+		"extra": {
+			"supportsRTL": true,
+			"forcesRTL": false,
+			"eas": {
+				"projectId": "4830137a-4294-4ac6-9d30-9daea746e267"
+			}
+		},
+		"primaryColor": "#0a7a5c"
+	}
+}

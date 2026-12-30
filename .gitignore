@@ -1,0 +1,40 @@
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+.kotlin/
+*.orig.*
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Signing credentials
+secrets/
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+
+*.tsbuildinfo
+/ios/
+/android/
+
+# Native build caches and release artifacts
+**/.gradle/
+**/build/
+/artifacts/
+*.apk
+*.aab
