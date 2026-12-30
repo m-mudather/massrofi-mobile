@@ -1,3 +1,7 @@
+import { Pressable, ActivityIndicator } from 'react-native'
+import Svg, { Path } from 'react-native-svg'
+import { hasAndroidGoogleSignIn, selectGoogleAccount } from '../auth/google-android'
+import { fonts } from '../ui/theme'
 import { useEffect, useState } from 'react'
 import { Image, Linking, Platform, View } from 'react-native'
 import * as Google from 'expo-auth-session/providers/google'
@@ -192,40 +196,29 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 		'2fa': tr('Two-step verification', 'التحقق بخطوتين'),
 	}
 
-	const googleEnabled = Platform.OS === 'android'
-		? Boolean(GOOGLE_ANDROID)
-		: Platform.OS === 'ios'
-			? Boolean(GOOGLE_IOS)
-			: Boolean(GOOGLE_WEB)
+	const isEntry = mode === 'login' || mode === 'register'
+	const [googleBusy, setGoogleBusy] = useState(false)
+	const signInAndroid = () => run(async () => {
+		setGoogleBusy(true)
+		try {
+			const idToken = await selectGoogleAccount(tr)
+			if (idToken) await handleResult(await post('/auth/google', { idToken }))
+		} finally {
+			setGoogleBusy(false)
+		}
+	})
 
 	return (
 		<Screen>
-			<Row>
-				<Button
-					label="العربية"
-					variant={locale === 'ar' ? 'secondary' : 'ghost'}
-					isSelected={locale === 'ar'}
-					onPress={() => setLocale('ar')}
-				/>
-				<Button
-					label="English"
-					variant={locale === 'en' ? 'secondary' : 'ghost'}
-					isSelected={locale === 'en'}
-					onPress={() => setLocale('en')}
-				/>
-			</Row>
-			<View style={{ alignItems: 'center', gap: 8, paddingVertical: 12 }}>
-				<Image
-					source={require('../../assets/icon.png')}
-					style={{ width: 76, height: 76, borderRadius: 20 }}
-					accessibilityLabel="Masareefi"
-				/>
-				<AppText variant="title" isCentered>
-					{tr('Masareefi', 'مصاريفي')}
-				</AppText>
-				<AppText isMuted isCentered>
-					{tr('Manage your money, online and offline', 'أدر أموالك مع الاتصال ودونه')}
-				</AppText>
+			<View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+				<Image source={require('../../assets/icon.png')} style={{ width: 44, height: 44, borderRadius: 14 }} />
+				<AppText variant="heading" style={{ flex: 1 }}>{tr('Masareefi', 'مصاريفي')}</AppText>
+				<Button label={locale === 'ar' ? 'English' : 'العربية'} variant="secondary"
+					onPress={() => setLocale(locale === 'ar' ? 'en' : 'ar')} />
+			</View>
+			<View style={{ gap: 4, paddingTop: 12 }}>
+				<AppText variant="title">{mode === 'login' ? tr('Welcome back', 'أهلًا بعودتك') : titles[mode]}</AppText>
+				{isEntry ? <AppText isMuted>{tr('Track spending and manage your wallets in one place.', 'تابع مصروفاتك وأرصدتك من مكان واحد.')}</AppText> : null}
 			</View>
 			{isSessionExpired ? (
 				<Card>
@@ -238,7 +231,36 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 				</Card>
 			) : null}
 			<Card>
-				<AppText variant="heading">{titles[mode]}</AppText>
+				{isEntry && Platform.OS === 'android' && !hasAndroidGoogleSignIn() ? (
+					<AppText variant="caption" isMuted>
+						{tr('Google sign-in requires an updated Android build. Use email in this version.', 'الدخول بجوجل يحتاج نسخة أندرويد محدّثة. استخدم البريد الإلكتروني في هذه النسخة.')}
+					</AppText>
+				) : isEntry && (Platform.OS === 'android' || (Platform.OS === 'ios' ? GOOGLE_IOS : GOOGLE_WEB)) ? (
+					<>
+						{Platform.OS === 'android' ? (
+							<Pressable accessibilityRole="button" disabled={isBusy} onPress={signInAndroid}
+								accessibilityState={{ busy: googleBusy, disabled: isBusy }}
+								style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+									minHeight: 52, gap: 12, borderWidth: 1, borderRadius: 26, borderColor: '#747775',
+									backgroundColor: '#fff', opacity: pressed ? 0.75 : 1 })}>
+								{googleBusy ? <ActivityIndicator color="#1967d2" /> : (
+									<Svg width={20} height={20} viewBox="0 0 24 24">
+										<Path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.92 3.27-4.75 3.27-8.09z"/>
+										<Path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.29-2.66l-3.57-2.76c-.99.66-2.25 1.05-3.72 1.05-2.86 0-5.29-1.93-6.16-4.53H2.15v2.84A11 11 0 0 0 12 23z"/>
+										<Path fill="#FBBC05" d="M5.84 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.15a11 11 0 0 0 0 9.88z"/>
+										<Path fill="#EA4335" d="M12 5.37c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.56 10.56 0 0 0 12 1a11 11 0 0 0-9.85 6.06L5.84 9.9C6.71 7.3 9.14 5.37 12 5.37z"/>
+									</Svg>
+								)}
+								<AppText style={{ color: '#1f1f1f', fontFamily: fonts.medium, flexShrink: 1 }}>{tr('Continue with Google', 'المتابعة باستخدام Google')}</AppText>
+							</Pressable>
+						) : <GoogleSignIn onResult={handleResult} onError={setError} />}
+						<View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+							<View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+							<AppText variant="caption" isMuted>{tr('or use email', 'أو بالبريد الإلكتروني')}</AppText>
+							<View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+						</View>
+					</>
+				) : null}
 				{mode === 'register' ? (
 					<Field label={tr('Name', 'الاسم')} value={name} onChangeText={setName} autoComplete="name" />
 				) : null}
@@ -287,7 +309,7 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 					<AppText accessibilityRole="alert" style={{ color: colors.danger }}>{error}</AppText>
 				) : null}
 				{message ? <AppText accessibilityLiveRegion="polite">{message}</AppText> : null}
-				<Button label={titles[mode]} onPress={handleSubmit} isLoading={isBusy} />
+				<Button label={titles[mode]} onPress={handleSubmit} isDisabled={isBusy} isLoading={isBusy && !googleBusy} />
 				{mode === 'verify' || mode === '2fa' ? (
 					<Button
 						variant="ghost"
@@ -303,15 +325,12 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 				) : null}
 				{mode === 'login' ? (
 					<>
-						<Button label={tr('Forgot password?', 'نسيت كلمة المرور؟')} variant="ghost" onPress={() => changeMode('forgot')} />
-						<Button label={tr('Create a new account', 'إنشاء حساب جديد')} variant="secondary" onPress={() => changeMode('register')} />
+						<Button label={tr('Forgot password?', 'نسيت كلمة المرور؟')} variant="ghost" isDisabled={isBusy} onPress={() => changeMode('forgot')} />
+						<Button label={tr('Create a new account', 'إنشاء حساب جديد')} variant="secondary" isDisabled={isBusy} onPress={() => changeMode('register')} />
 					</>
 				) : (
-					<Button label={tr('Back to sign in', 'العودة إلى تسجيل الدخول')} variant="ghost" onPress={() => changeMode('login')} />
+					<Button label={tr('Back to sign in', 'العودة إلى تسجيل الدخول')} variant="ghost" isDisabled={isBusy} onPress={() => changeMode('login')} />
 				)}
-				{(mode === 'login' || mode === 'register') && googleEnabled ? (
-					<GoogleSignIn onResult={handleResult} onError={setError} />
-				) : null}
 			</Card>
 			{isSessionExpired ? (
 				<Button

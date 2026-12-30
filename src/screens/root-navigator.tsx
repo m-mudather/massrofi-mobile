@@ -1,3 +1,5 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
+import { useI18n } from '../i18n/i18n-context'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert, BackHandler, Platform, Pressable, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -31,6 +33,7 @@ export function RootNavigator () {
 	const device = useDevice()
 	const tr = useText()
 	const { colors } = useAppTheme()
+	const { direction } = useI18n()
 	const [pending, setPending] = useState<DeepLink | null>(null)
 	const [resetToken, setResetToken] = useState<string | undefined>()
 	const handledNotifications = useRef(new Set<string>())
@@ -201,9 +204,10 @@ export function RootNavigator () {
 			)
 	}
 
+	const icons = ['home', 'receipt', 'wallet', 'pie-chart', 'grid'] as const
 	const tabs = [
 		['dashboard', tr('Home', 'الرئيسية')],
-		['history', tr('Transactions', 'العمليات')],
+		['history', tr('Activity', 'العمليات')],
 		['accounts', tr('Wallets', 'المحافظ')],
 		['analytics', tr('Reports', 'التقارير')],
 		['more', tr('More', 'المزيد')],
@@ -222,12 +226,13 @@ export function RootNavigator () {
 				edges={['bottom']}
 				style={{
 					flexDirection: 'row',
+					direction,
 					borderTopWidth: 1,
 					borderColor: colors.border,
 					backgroundColor: colors.surface,
 				}}
 			>
-				{tabs.map(([name, label]) => {
+				{tabs.map(([name, label], index) => {
 					const isSelected = app.route.name === name
 					return (
 						<Pressable
@@ -238,13 +243,16 @@ export function RootNavigator () {
 							onPress={() => app.navigate(name)}
 							style={{
 								flex: 1,
-								minHeight: 54,
+								minHeight: 68,
 								alignItems: 'center',
 								justifyContent: 'center',
 								paddingHorizontal: 2,
-								backgroundColor: isSelected ? colors.primarySoft : colors.surface,
+								paddingVertical: 5,
 							}}
 						>
+							<View style={{ paddingVertical: 4, paddingHorizontal: 14, borderRadius: 24, backgroundColor: isSelected ? colors.primarySoft : 'transparent' }}>
+								<Ionicons name={isSelected ? icons[index] : `${icons[index]}-outline`} size={21} color={isSelected ? colors.primary : colors.muted} />
+							</View>
 							<AppText
 								variant="caption"
 								isCentered

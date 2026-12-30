@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
 	Alert,
@@ -137,6 +138,21 @@ export function Select ({
 	const [search, setSearch] = useState('')
 	const { colors } = useAppTheme()
 	const tr = useText()
+	const renderOption = (id: string, title: string) => {
+		const active = value === id
+		return (
+			<Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: active }}
+				onPress={() => choose(id)}
+				style={({ pressed }) => ({
+					flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50,
+					paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12,
+					backgroundColor: active || pressed ? colors.primarySoft : 'transparent',
+				})}>
+				<AppText style={{ flex: 1, color: active ? colors.primaryInk : colors.text }}>{title}</AppText>
+				<Ionicons name={active ? 'checkmark-circle' : 'ellipse-outline'} size={21} color={active ? colors.primary : colors.muted} />
+			</Pressable>
+		)
+	}
 	const selected = options.find((o) => o.value === value)
 	const filtered = options.filter((o) =>
 		o.label.toLowerCase().includes(search.toLowerCase()),
@@ -147,8 +163,8 @@ export function Select ({
 		setSearch('')
 	}
 	return (
-		<View style={{ gap: 4 }}>
-			<AppText>{label}</AppText>
+		<View style={{ gap: 6 }}>
+			<AppText style={{ fontSize: 15 }}>{label}</AppText>
 			<Pressable
 				accessibilityRole="button"
 				accessibilityLabel={`${label}: ${selected?.label || emptyLabel || tr('None', 'لا يوجد')}`}
@@ -157,13 +173,14 @@ export function Select ({
 					minHeight: 48,
 					borderWidth: 1,
 					borderColor: error ? colors.danger : colors.border,
-					borderRadius: 12,
+					borderRadius: 15,
 					padding: 12,
 					backgroundColor: colors.surface,
-					justifyContent: 'center',
+					flexDirection: 'row', alignItems: 'center', gap: 10,
 				}}
 			>
-				<AppText>{selected?.label || emptyLabel || tr('Select…', 'اختر…')}</AppText>
+				<AppText style={{ flex: 1 }} isMuted={!selected}>{selected?.label || emptyLabel || tr('Select…', 'اختر…')}</AppText>
+				<Ionicons name="chevron-down" size={19} color={colors.muted} />
 			</Pressable>
 			{error ? <AppText variant="caption" style={{ color: colors.danger }}>{error}</AppText> : null}
 			<Dialog isVisible={isOpen} title={label} onClose={() => setIsOpen(false)}>
@@ -171,18 +188,11 @@ export function Select ({
 					<Field label={tr('Search', 'بحث')} value={search} onChangeText={setSearch} />
 				) : null}
 				<ScrollView style={{ maxHeight: 360 }} keyboardShouldPersistTaps="handled">
-					{!required ? (
-						<Button label={emptyLabel || tr('None', 'لا يوجد')} variant="ghost" onPress={() => choose('')} />
+					{!required ? renderOption('', emptyLabel || tr('None', 'لا يوجد')) : null}
+					{filtered.map(option => renderOption(option.value, option.label))}
+					{search && !filtered.length ? (
+						<AppText isMuted>{tr('No matches', 'لا توجد نتائج مطابقة')}</AppText>
 					) : null}
-					{filtered.map((option) => (
-						<Button
-							key={option.value}
-							label={option.label}
-							variant={option.value === value ? 'secondary' : 'ghost'}
-							isSelected={option.value === value}
-							onPress={() => choose(option.value)}
-						/>
-					))}
 				</ScrollView>
 			</Dialog>
 		</View>

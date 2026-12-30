@@ -1,5 +1,6 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { useState } from 'react'
-import { Linking, Switch, View } from 'react-native'
+import { Linking, Pressable, Switch, View } from 'react-native'
 import { api } from '../api/client'
 import { useApp } from '../auth/app-context'
 import { useDevice } from '../features/device/device-context'
@@ -139,24 +140,31 @@ export function SettingsScreen () {
 export function MoreScreen () {
 	const app = useApp()
 	const tr = useText()
-	const entries: [string, string][] = [
-		['budgets', tr('Budgets', 'الميزانيات')],
-		['debts', tr('Debts', 'الديون')],
-		['goals', tr('Savings goals', 'أهداف الادخار')],
-		['recurring', tr('Recurring transactions', 'العمليات المتكررة')],
-		['categories', tr('Categories', 'التصنيفات')],
-		['lists', tr('Shopping lists', 'قوائم التسوق')],
-		['analytics', tr('Reports', 'التقارير')],
-		['assistant', tr('Assistant', 'المساعد')],
-		['sharing', tr('Sharing', 'المشاركة')],
-		['data', tr('Import, export, and backup', 'الاستيراد والتصدير والنسخ الاحتياطي')],
-		['notifications', tr('Notifications', 'الإشعارات')],
-		['pro', tr('Subscriptions', 'الاشتراكات')],
-		['referrals', tr('Referrals', 'الإحالات')],
-		['feedback', tr('Feedback', 'الملاحظات')],
-		['sync', tr('Synchronization', 'المزامنة')],
-		['profile', tr('Profile', 'الملف الشخصي')],
-		['settings', tr('Settings', 'الإعدادات')],
+	const { colors } = useAppTheme()
+	const { isRtl } = useI18n()
+	const groups = [
+		{ label: tr('Planning', 'التخطيط المالي'), start: 0, end: 6 },
+		{ label: tr('Tools', 'الأدوات والمشاركة'), start: 6, end: 10 },
+		{ label: tr('Account and support', 'الحساب والدعم'), start: 10, end: 17 },
+	]
+	const entries: [string, React.ComponentProps<typeof Ionicons>['name'], string][] = [
+		['budgets', 'pie-chart-outline', tr('Budgets', 'الميزانيات')],
+		['debts', 'card-outline', tr('Debts', 'الديون')],
+		['goals', 'flag-outline', tr('Savings goals', 'أهداف الادخار')],
+		['recurring', 'repeat-outline', tr('Recurring transactions', 'العمليات المتكررة')],
+		['categories', 'pricetags-outline', tr('Categories', 'التصنيفات')],
+		['lists', 'cart-outline', tr('Shopping lists', 'قوائم التسوق')],
+		['analytics', 'stats-chart-outline', tr('Reports', 'التقارير')],
+		['assistant', 'sparkles-outline', tr('Assistant', 'المساعد')],
+		['sharing', 'people-outline', tr('Sharing', 'المشاركة')],
+		['data', 'cloud-download-outline', tr('Import, export, and backup', 'الاستيراد والتصدير والنسخ الاحتياطي')],
+		['notifications', 'notifications-outline', tr('Notifications', 'الإشعارات')],
+		['pro', 'diamond-outline', tr('Subscriptions', 'الاشتراكات')],
+		['referrals', 'gift-outline', tr('Referrals', 'الإحالات')],
+		['feedback', 'chatbubble-outline', tr('Feedback', 'الملاحظات')],
+		['sync', 'sync-outline', tr('Synchronization', 'المزامنة')],
+		['profile', 'person-outline', tr('Profile', 'الملف الشخصي')],
+		['settings', 'settings-outline', tr('Settings', 'الإعدادات')],
 	]
 	return (
 		<Screen title={tr('More', 'المزيد')} onBack={app.goBack}>
@@ -164,8 +172,21 @@ export function MoreScreen () {
 				<AppText variant="heading">{app.user?.name || app.user?.email}</AppText>
 				<AppText isMuted>{app.user?.email}</AppText>
 			</Card>
-			{entries.map(([route, label]) => (
-				<Button key={route} label={label} variant="secondary" onPress={() => app.navigate(route)} />
+			{groups.map(group => (
+				<View key={group.label} style={{ gap: 6 }}>
+					<AppText variant="caption" isMuted>{group.label}</AppText>
+					<Card style={{ gap: 0, paddingVertical: 2 }}>
+						{entries.slice(group.start, group.end).map(([route, glyph, label], index) => (
+							<Pressable key={route} accessibilityRole="button" onPress={() => app.navigate(route)}
+								style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 56,
+									gap: 12, borderTopWidth: index ? 0.5 : 0, borderColor: colors.border, opacity: pressed ? 0.6 : 1 })}>
+								<Ionicons name={glyph} size={22} color={colors.primary} />
+								<AppText style={{ flex: 1 }}>{label}</AppText>
+								<Ionicons name={isRtl ? 'chevron-back' : 'chevron-forward'} size={18} color={colors.muted} />
+							</Pressable>
+						))}
+					</Card>
+				</View>
 			))}
 		</Screen>
 	)

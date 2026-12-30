@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { useEffect, useMemo, useState } from 'react'
 import { rememberDeletedTransaction } from '../features/transaction-undo'
 import { Image, Pressable, View } from 'react-native'
@@ -31,7 +32,7 @@ import {
 import { useAppTheme } from '../ui/theme-context'
 
 /** Displays one transaction and opens its details. */
-export function TransactionRow ({ transaction }: { transaction: Data }) {
+export function TransactionRow ({ transaction, hidden = false }: { transaction: Data; hidden?: boolean }) {
 	const f = useFinance()
 	const { locale } = useI18n()
 	const { colors } = useAppTheme()
@@ -49,23 +50,28 @@ export function TransactionRow ({ transaction }: { transaction: Data }) {
 		<Card>
 			<Pressable
 				accessibilityRole="button"
-				accessibilityLabel={`${title}, ${formatMoney(delta, f.currency(transaction.accountId), locale)}`}
+				accessibilityLabel={`${title}, ${hidden ? '••••' : formatMoney(delta, f.currency(transaction.accountId), locale)}`}
 				onPress={open}
-				style={{ gap: 4 }}
+				style={{ gap: 12, flexDirection: 'row', alignItems: 'center' }}
 			>
-				<View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-					<AppText style={{ flex: 1, minWidth: 120 }}>{title}</AppText>
-					<AppText style={{ color: delta >= 0 ? colors.income : colors.expense }}>
-						{formatMoney(delta, f.currency(transaction.accountId), locale)}
+				<View style={{ padding: 10, borderRadius: 22, backgroundColor: (delta >= 0 ? colors.income : colors.expense) + '16' }}>
+					<Ionicons name={transaction.transferGroupId ? 'swap-horizontal' : delta >= 0 ? 'arrow-down' : 'arrow-up'} size={20} color={delta >= 0 ? colors.income : colors.expense} />
+				</View>
+				<View style={{ flex: 1, gap: 3 }}>
+					<View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+						<AppText style={{ flex: 1, minWidth: 92 }}>{title}</AppText>
+						<AppText style={{ flexShrink: 1, color: delta >= 0 ? colors.income : colors.expense }}>
+							{hidden ? '••••' : formatMoney(delta, f.currency(transaction.accountId), locale)}
+						</AppText>
+					</View>
+					<AppText variant="caption" isMuted>
+						{[
+							displayDate(transaction.date),
+							f.name(f.find('BankAccount', transaction.bankAccountId)),
+							f.name(category),
+						].filter(Boolean).join(' · ')}
 					</AppText>
 				</View>
-				<AppText variant="caption" isMuted>
-					{[
-						displayDate(transaction.date),
-						f.name(f.find('BankAccount', transaction.bankAccountId)),
-						f.name(category),
-					].filter(Boolean).join(' · ')}
-				</AppText>
 			</Pressable>
 			<SyncBadge record={transaction} />
 		</Card>

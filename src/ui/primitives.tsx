@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import {
 	ActivityIndicator,
@@ -35,7 +36,7 @@ export function AppText ({
 	...props
 }: AppTextProps) {
 	const { colors } = useAppTheme()
-	const { isRtl } = useI18n()
+	const { direction } = useI18n()
 	return (
 		<Text
 			{...props}
@@ -47,8 +48,10 @@ export function AppText ({
 				styles[variant],
 				{
 					color: isMuted ? colors.muted : colors.text,
-					textAlign: isCentered ? 'center' : isRtl ? 'right' : 'left',
-					writingDirection: isRtl ? 'rtl' : 'ltr',
+					// Native Text mirrors physical right/left when the paragraph is RTL.
+					direction,
+					textAlign: isCentered ? 'center' : 'start',
+					writingDirection: direction,
 				},
 				style,
 			]}
@@ -75,11 +78,16 @@ export function Screen ({
 	const header = title || onBack ? (
 		<View style={styles.header}>
 			{onBack ? (
-				<View style={{ alignSelf: 'flex-start' }}>
-					<Button label={t('back')} onPress={onBack} variant="ghost" />
-				</View>
+				<Pressable accessibilityRole="button" accessibilityLabel={t('back')} onPress={onBack}
+					style={({ pressed }) => ({
+						width: 46, height: 46, alignItems: 'center', justifyContent: 'center',
+						borderRadius: 16, backgroundColor: pressed ? colors.primarySoft : colors.surface,
+						borderWidth: 1, borderColor: colors.border,
+					})}>
+					<Ionicons name={direction === 'rtl' ? 'arrow-forward' : 'arrow-back'} size={22} color={colors.primaryInk} />
+				</Pressable>
 			) : null}
-			{title ? <AppText variant="title">{title}</AppText> : null}
+			{title ? <AppText variant="title" style={{ flex: 1 }}>{title}</AppText> : null}
 		</View>
 	) : null
 
@@ -211,25 +219,28 @@ export function Field ({
 }: FieldProps) {
 	const { colors } = useAppTheme()
 	const { isRtl, t } = useI18n()
+	const [focused, setFocused] = useState(false)
 	const [isVisible, setIsVisible] = useState(false)
 	const toggleVisibility = () => setIsVisible((value) => !value)
 	const isFieldRtl = isRtl && !isLtr
 
 	return (
 		<View style={styles.field}>
-			<AppText style={styles.label}>{label}</AppText>
+			<AppText style={styles.label} variant="caption">{label}</AppText>
 			<View
 				style={[
 					styles.inputRow,
 					{
 						backgroundColor: colors.surface,
-						borderColor: error ? colors.danger : colors.border,
+						borderColor: error ? colors.danger : focused ? colors.primary : colors.border,
 					},
 				]}
 			>
 				<TextInput
 					{...props}
 					accessibilityLabel={label}
+					onFocus={(event) => { setFocused(true); props.onFocus?.(event) }}
+					onBlur={(event) => { setFocused(false); props.onBlur?.(event) }}
 					accessibilityHint={error || hint}
 					placeholderTextColor={colors.muted}
 					secureTextEntry={Boolean(secureTextEntry) && !isVisible}
@@ -237,18 +248,20 @@ export function Field ({
 						styles.input,
 						{
 							color: colors.text,
-							textAlign: isFieldRtl ? 'right' : 'left',
+							// Android EditText uses physical gravity, unlike static Text.
+							direction: isFieldRtl ? 'rtl' : 'ltr',
+							textAlign: Platform.OS === 'android' ? (isFieldRtl ? 'right' : 'left') : 'start',
 							writingDirection: isFieldRtl ? 'rtl' : 'ltr',
 						},
 						style,
 					]}
 				/>
 				{secureTextEntry ? (
-					<Button
-						variant="ghost"
-						onPress={toggleVisibility}
-						label={t(isVisible ? 'hidePassword' : 'showPassword')}
-					/>
+					<Pressable onPress={toggleVisibility} accessibilityRole="button"
+						accessibilityLabel={t(isVisible ? 'hidePassword' : 'showPassword')}
+						style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
+						<Ionicons name={isVisible ? 'eye-off-outline' : 'eye-outline'} size={21} color={colors.muted} />
+					</Pressable>
 				) : null}
 			</View>
 			{error ? (
@@ -372,13 +385,14 @@ const styles = StyleSheet.create({
 		width: '100%',
 		maxWidth: 640,
 		alignSelf: 'center',
-		padding: spacing.lg,
-		gap: spacing.md,
+		paddingHorizontal: 18,
+		paddingVertical: 20,
+		gap: 14,
 	},
-	header: { gap: spacing.sm },
+	header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 	title: {
 		fontFamily: fonts.bold,
-		fontSize: 28,
+		fontSize: 26,
 		lineHeight: 42,
 	},
 	heading: {
@@ -396,28 +410,29 @@ const styles = StyleSheet.create({
 		fontSize: 13,
 		lineHeight: 22,
 	},
-	label: { fontFamily: fonts.medium },
+	label: { fontFamily: fonts.medium, fontSize: 15, lineHeight: 25 },
 	card: {
 		borderWidth: 1,
-		borderRadius: 16,
+		borderRadius: 21,
 		padding: spacing.md,
-		gap: spacing.sm,
+		gap: 12,
+		boxShadow: '0 3px 10px rgba(6,47,36,0.04)',
 	},
 	button: {
 		minHeight: 48,
 		paddingHorizontal: spacing.md,
 		paddingVertical: spacing.sm,
-		borderRadius: 12,
+		borderRadius: 15,
 		alignItems: 'center',
 		justifyContent: 'center',
 	},
 	dimmed: { opacity: 0.6 },
-	field: { gap: spacing.xs },
+	field: { gap: 6 },
 	inputRow: {
 		flexDirection: 'row',
 		alignItems: 'center',
 		borderWidth: 1,
-		borderRadius: 12,
+		borderRadius: 15,
 	},
 	input: {
 		flex: 1,

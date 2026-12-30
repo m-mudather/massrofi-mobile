@@ -100,7 +100,9 @@ npm run build:android:production
 
 The preview profile builds an APK for `https://staging-api.massrofi.nami-lab.com`. The production profile builds an AAB for `https://api.massrofi.nami-lab.com`. Both use the same Masareefi upload key. For subsequent releases, increase `expo.android.versionCode` in `app.json` and update `expo.version` and `package.json` together.
 
-To enable Google sign-in, create dedicated Masareefi OAuth clients, set the public IDs from `.env.example` in the corresponding EAS environments, and set `GOOGLE_MOBILE_CLIENT_IDS` on the API. Register both the upload-key and Play App Signing SHA-1 fingerprints for the Android OAuth client. Rebuild after changing these IDs.
+Android sign-in uses the native Google SDK. Set the API's GOOGLE_CLIENT_ID to the Masareefi **Web** OAuth client ID. Deploy GET /auth/google/config or set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID to the same public ID at build time. Never include a client secret. In the same Google project register Android OAuth credentials for com.namilab.masareefi with the SHA-1 of each installed build (debug, signed preview and Play App Signing as applicable). The Android client ID is not the token audience.
+
+Rebuild the native app after installing the dependency. Expo Go and an OTA update to a build missing the module cannot test this flow. Test account selection, cancellation, new and returning users, 2FA, logout and switching accounts on an Android device with Play services. Confirm a subsequent authenticated sync succeeds. Test the Play-signed build separately.
 
 Reminders are scheduled locally on the device. Remote push notifications are not implemented; `npm run check:play -- --release` reports the absence of `google-services.json`.
 
