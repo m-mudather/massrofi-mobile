@@ -1,10 +1,14 @@
+import { SummaryCard } from '../features/reports/summary-card'
+import { WalletBadge } from '../ui/wallet-appearance'
+import { categoryTree } from '../lib/category-style'
+import Svg, { Circle } from 'react-native-svg'
+import Ionicons from '@expo/vector-icons/Ionicons'
 import { useMemo, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import { useApp } from '../auth/app-context'
 import {
 	buildReports,
 	localDay,
-	percentChange,
 	selectedBudgets,
 	type Breakdown,
 	type CurrencyReport,
@@ -24,7 +28,7 @@ import {
 import { useI18n } from '../i18n/i18n-context'
 import { useText } from '../i18n/use-text'
 import { labelFor } from '../lib/finance'
-import { formatMoney } from '../lib/money'
+import { formatMoney, toMinor } from '../lib/money'
 import type { Entity } from '../sync/types'
 import { Row, useFinance } from '../ui/forms'
 import { AppText, Button, Card, Loading, Screen, StateMessage } from '../ui/primitives'
@@ -47,25 +51,71 @@ function BreakdownCard ({
 	const tr = useText()
 	const { locale } = useI18n()
 	const [isExpanded, setIsExpanded] = useState(false)
-	const total = rows.reduce((sum, row) => sum + row.amount, 0)
-	const visible = isExpanded ? rows : rows.slice(0, 8)
+	const { colors } = useAppTheme()
+	const [focus, setFocus] = useState<string | null>(null)
+	const tree = useMemo(() => categoryTree(f.records.Category), [f.records.Category])
+	const total = rows.reduce((sum, row) => sum + toMinor(row.amount, currency), 0)
+	const visible = (isExpanded ? rows : rows.slice(0, 8)).map(row => {
+		const entry = f.find(entity, row.id)
+		const item = entity === 'CategoryItem' ? entry : undefined
+		const category = item ? tree.byId.get(item.categoryId) : entry
+		const path = tree.path(category).map(f.name)
+		if (item) path.push(f.name(item))
+		return {
+			...row, label: path.join(' / ') || fallback,
+			badge: entry ? tree.style(category, item) : { icon: 'pricetag', color: '#64748B' },
+			ratio: total ? toMinor(row.amount, currency) / total : 0,
+		}
+	})
+	const active = visible.find(row => row.id === focus) || visible[0]
+	const circumference = 2 * Math.PI * 58
+	const segments = visible.slice(0, 8)
+	if (active && !segments.includes(active)) segments[7] = active
 	return (
 		<Card>
 			<AppText variant="heading">{title}</AppText>
-			{rows.length === 0 ? (
+			{!active ? (
 				<AppText isMuted>{tr('No data', 'لا توجد بيانات')}</AppText>
-			) : visible.map((row) => (
-				<View key={row.id || 'none'} style={{ gap: 4 }}>
-					<Row>
-						<AppText>{f.name(f.find(entity, row.id)) || fallback}</AppText>
-						<AppText>{formatMoney(row.amount, currency, locale)}</AppText>
-					</Row>
-					<ProgressBar value={total > 0 ? row.amount / total : 0} />
-					<AppText variant="caption" isMuted>
-						{total > 0 ? Math.round(row.amount / total * 100) : 0}% · {row.count}{' '}
-						{tr('transactions', 'عملية')}
-					</AppText>
+			) : (
+				<View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+					<View style={{ width: 128, height: 128, justifyContent: 'center', alignItems: 'center' }}>
+						<Svg width={128} height={128} viewBox="0 0 140 140" style={{ position: 'absolute' }}>
+							<Circle cx={70} cy={70} r={58} fill="none" stroke={colors.border} strokeWidth={14} />
+							{segments.map((part, index) => {
+								const offset = segments.slice(0, index).reduce((n, p) => n + p.ratio, 0)
+								const length = part.ratio * circumference
+								return length > 0 ? (
+									<Circle key={part.id} cx={70} cy={70} r={58} fill="none" stroke={part.badge.color}
+										strokeWidth={part === active ? 19 : 14} opacity={part === active ? 1 : 0.62}
+										strokeDasharray={[length - (part.ratio === 1 ? 0 : Math.min(2, length / 4)), circumference]}
+										strokeDashoffset={-offset * circumference} rotation={-90} origin="70,70" />
+								) : null
+							})}
+						</Svg>
+						<AppText variant="heading" isCentered>{Math.round(active.ratio * 100)}%</AppText>
+					</View>
+					<View style={{ flex: 1, minWidth: 100, gap: 4 }}>
+						<AppText variant="caption" isMuted>{active === visible[0] ? tr('Largest share', 'أكبر حصة') : tr('Selected', 'المحدد')}</AppText>
+						<AppText>{active.label}</AppText>
+						<AppText variant="caption" isMuted>{active.count} {tr('transactions', 'عملية')}</AppText>
+					</View>
 				</View>
+			)}
+			{visible.map(row => (
+				<Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: row === active }}
+					onPress={() => setFocus(row.id)}
+					style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 8, borderRadius: 16,
+						backgroundColor: row === active ? colors.primarySoft : 'transparent' }}>
+					<WalletBadge {...row.badge} />
+					<View style={{ flex: 1, gap: 6 }}>
+						<AppText variant="caption">{row.label}</AppText>
+						<ProgressBar value={row.ratio} color={row.badge.color} />
+						<Row>
+							<AppText>{formatMoney(row.amount, currency, locale)}</AppText>
+							<AppText variant="caption" isMuted>{Math.round(row.ratio * 100)}%</AppText>
+						</Row>
+					</View>
+				</Pressable>
 			))}
 			{rows.length > 8 ? (
 				<Button
@@ -87,31 +137,14 @@ function CurrencySection ({ report }: { report: CurrencyReport }) {
 	const { colors } = useAppTheme()
 	const [selectedTrend, setSelectedTrend] = useState('')
 	const [isTrendExpanded, setIsTrendExpanded] = useState(false)
-	const { currency, summary, previous } = report
+	const { currency } = report
 	const money = (value: number) => formatMoney(value, currency, locale)
-	const metrics = [
-		{
-			key: 'income',
-			label: tr('Income', 'الدخل'),
-			value: summary.income,
-			before: previous.income,
-			color: colors.income,
-		},
-		{
-			key: 'expense',
-			label: tr('Expenses', 'المصروفات'),
-			value: summary.expense,
-			before: previous.expense,
-			color: colors.expense,
-		},
-		{
-			key: 'net',
-			label: tr('Net', 'الصافي'),
-			value: summary.net,
-			before: previous.net,
-			color: colors.text,
-		},
-	]
+	const [breakdown, setBreakdown] = useState<'expenses' | 'incomes' | 'items'>('expenses')
+	const sections = [
+		{ key: 'expenses', label: tr('Expenses', 'المصروفات') },
+		{ key: 'incomes', label: tr('Income', 'الدخل') },
+		{ key: 'items', label: tr('Items', 'العناصر') },
+	] as const
 	const maxTrend = Math.max(
 		1,
 		...report.trend.map((row) => Math.max(row.income, row.expense)),
@@ -122,43 +155,24 @@ function CurrencySection ({ report }: { report: CurrencyReport }) {
 
 	return (
 		<View style={{ gap: 16 }}>
-			<AppText variant="heading">{tr('Currency', 'العملة')}: {currency}</AppText>
-			<Card>
-				{metrics.map((metric) => {
-					const change = percentChange(metric.value, metric.before)
-					const isGood = metric.key === 'expense' ? change < 0 : change > 0
-					return (
-						<View key={metric.key} style={{ gap: 2, paddingVertical: 4 }}>
-							<AppText isMuted>{metric.label}</AppText>
-							<AppText variant="heading" style={{ color: metric.color }}>
-								{money(metric.value)}
-							</AppText>
-							<AppText variant="caption" isMuted>
-								{tr('Previous period', 'الفترة السابقة')}: {money(metric.before)}
-							</AppText>
-							<AppText
-								variant="caption"
-								style={{
-									color: Math.abs(change) < 0.5
-										? colors.muted
-										: isGood ? colors.income : colors.expense,
-								}}
-							>
-								{Math.abs(change) < 0.5
-									? tr('No change', 'لا تغيير')
-									: `${change > 0 ? tr('Up', 'زيادة') : tr('Down', 'انخفاض')} ${Math.abs(change).toFixed(0)}%`}
-							</AppText>
-						</View>
-					)
-				})}
-				<AppText>
-					{tr('Average daily expenses', 'متوسط المصروفات اليومية')}: {money(summary.avgDailyExpense)}
-				</AppText>
-				<AppText>
-					{tr('Savings rate', 'معدل الادخار')}: {(summary.savingsRate * 100).toFixed(0)}%
-				</AppText>
-			</Card>
-
+			<SummaryCard report={report} />
+			<View style={{ flexDirection: 'row', backgroundColor: colors.surface, borderRadius: 18, padding: 4 }}>
+				{sections.map(section => (
+					<Pressable key={section.key} accessibilityRole="tab" accessibilityState={{ selected: breakdown === section.key }}
+						onPress={() => setBreakdown(section.key)}
+						style={{ flex: 1, minHeight: 46, borderRadius: 14, justifyContent: 'center',
+							backgroundColor: breakdown === section.key ? colors.primarySoft : 'transparent' }}>
+						<AppText variant="caption" isCentered isMuted={breakdown !== section.key}>{section.label}</AppText>
+					</Pressable>
+				))}
+			</View>
+			<BreakdownCard key={breakdown}
+				title={breakdown === 'items' ? tr('Expenses by item', 'المصروفات حسب العنصر') : breakdown === 'incomes'
+					? tr('Income by category', 'الدخل حسب التصنيف') : tr('Expenses by category', 'المصروفات حسب التصنيف')}
+				rows={report[breakdown]} currency={currency}
+				entity={breakdown === 'items' ? 'CategoryItem' : 'Category'}
+				fallback={tr('Uncategorized', 'بدون تصنيف')}
+			/>
 			<Card>
 				<AppText variant="heading">{tr('Trend', 'الاتجاه')}</AppText>
 				{report.trend.length === 0 ? (
@@ -248,28 +262,6 @@ function CurrencySection ({ report }: { report: CurrencyReport }) {
 				)}
 			</Card>
 
-			<BreakdownCard
-				title={tr('Expenses by category', 'المصروفات حسب التصنيف')}
-				rows={report.expenses}
-				entity="Category"
-				currency={currency}
-				fallback={tr('Uncategorized', 'بدون تصنيف')}
-			/>
-			<BreakdownCard
-				title={tr('Income by category', 'الدخل حسب التصنيف')}
-				rows={report.incomes}
-				entity="Category"
-				currency={currency}
-				fallback={tr('Uncategorized', 'بدون تصنيف')}
-			/>
-			<BreakdownCard
-				title={tr('Expenses by item', 'المصروفات حسب العنصر')}
-				rows={report.items}
-				entity="CategoryItem"
-				currency={currency}
-				fallback={tr('Unknown item', 'عنصر غير معروف')}
-			/>
-
 			<Card>
 				<AppText variant="heading">{tr('By bank account', 'حسب الحساب البنكي')}</AppText>
 				{report.banks.length === 0 ? (
@@ -328,6 +320,7 @@ function AnalyticsContent () {
 	const { colors } = useAppTheme()
 	const state = useReportFilters()
 	const files = useReportFiles()
+	const [currency, setCurrency] = useState('')
 	const [isHidden, setIsHidden] = useState(false)
 	const { filters, range, period, isUnavailable, now } = state
 
@@ -358,20 +351,35 @@ function AnalyticsContent () {
 		state.refresh()
 		if (f.isOnline) void f.syncNow()
 	}
-	const title = tr('Analytics', 'التحليلات')
+	const title = tr('Reports', 'التقارير')
 	const onBack = f.canGoBack ? f.goBack : undefined
 
 	if (!f.store || (!f.view.lastSyncedAt && f.isSyncing && !f.records.Account.length)) {
 		return <Screen title={title} onBack={onBack}><Loading /></Screen>
 	}
 
-	const hasTransactions = result.reports.some((r) => r.transactions.length > 0)
+	const populated = result.reports.filter(r => r.transactions.length > 0 || r.previous.income || r.previous.expense)
+	const current = populated.find(r => r.currency === currency) || populated.find(r => r.transactions.length) || populated[0]
 	const wallets = f.records.Account.filter(
 		(w) => !filters.walletId || w.id === filters.walletId,
 	)
 
 	return (
-		<Screen title={title} onBack={onBack}>
+		<Screen>
+			<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+				{onBack && <Pressable accessibilityRole="button" accessibilityLabel={tr('Back', 'رجوع')} onPress={onBack} style={{ padding: 11 }}>
+					<Ionicons name={locale === 'ar' ? 'arrow-forward' : 'arrow-back'} size={22} color={colors.text} />
+				</Pressable>}
+				<AppText variant="title" style={{ flex: 1 }}>{title}</AppText>
+				<Pressable accessibilityRole="button" accessibilityLabel={isHidden ? tr('Show reports', 'إظهار التقارير') : tr('Hide reports', 'إخفاء التقارير')}
+					onPress={() => setIsHidden(!isHidden)} style={{ backgroundColor: colors.surface, borderRadius: 22, padding: 11 }}>
+					<Ionicons name={isHidden ? 'eye-off-outline' : 'eye-outline'} size={22} color={colors.text} />
+				</Pressable>
+				<Pressable accessibilityRole="button" accessibilityLabel={tr('Refresh', 'تحديث')} disabled={f.isSyncing}
+					onPress={refresh} style={{ backgroundColor: colors.surface, borderRadius: 22, padding: 11, opacity: f.isSyncing ? 0.45 : 1 }}>
+					<Ionicons name="refresh-outline" size={22} color={colors.text} />
+				</Pressable>
+			</View>
 			{!f.isOnline ? (
 				<Card>
 					<AppText>
@@ -408,21 +416,6 @@ function AnalyticsContent () {
 				/>
 			) : (
 				<>
-					<Row>
-						<Button
-							label={isHidden
-								? tr('Show analytics', 'إظهار التحليلات')
-								: tr('Hide analytics', 'إخفاء التحليلات')}
-							variant="secondary"
-							onPress={() => setIsHidden(!isHidden)}
-						/>
-						<Button
-							label={tr('Refresh', 'تحديث')}
-							variant="ghost"
-							onPress={refresh}
-							isLoading={f.isSyncing}
-						/>
-					</Row>
 					<FilterControls state={state} />
 					{result.error ? (
 						<StateMessage
@@ -440,7 +433,7 @@ function AnalyticsContent () {
 						/>
 					) : range && !isUnavailable && !result.error ? (
 						<>
-							{!hasTransactions ? (
+							{!current?.transactions.length ? (
 								<StateMessage
 									title={tr('No transactions in this period', 'لا توجد عمليات في هذه الفترة')}
 									description={tr(
@@ -451,14 +444,24 @@ function AnalyticsContent () {
 									onAction={() => f.navigate('transaction')}
 								/>
 							) : null}
-							{result.reports.map((report) => (
-								<CurrencySection key={report.currency} report={report} />
-							))}
+							{populated.length > 1 && (
+								<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+									{populated.map(report => (
+										<Pressable key={report.currency} accessibilityRole="tab" accessibilityState={{ selected: current === report }}
+											onPress={() => setCurrency(report.currency)}
+											style={{ borderRadius: 22, paddingHorizontal: 22, minHeight: 44, justifyContent: 'center',
+												backgroundColor: current === report ? colors.primarySoft : colors.surface }}>
+											<AppText isMuted={current !== report}>{report.currency}</AppText>
+										</Pressable>
+									))}
+								</ScrollView>
+							)}
+							{current && <CurrencySection key={current.currency} report={current} />}
 							<InsightsPanel
 								filters={filters}
 								range={range}
 								period={period}
-								reports={result.reports}
+								reportCurrency={current?.currency}
 								now={now}
 							/>
 							<Card>

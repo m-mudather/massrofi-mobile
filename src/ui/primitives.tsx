@@ -1,5 +1,6 @@
+import { ScrollContext, useValidationFocus } from './validation-focus'
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
 	ActivityIndicator,
 	KeyboardAvoidingView,
@@ -40,6 +41,7 @@ export function AppText ({
 	return (
 		<Text
 			{...props}
+			{...(Platform.OS === 'web' ? { dir: direction } : {})}
 			accessibilityRole={
 				props.accessibilityRole ??
 				(variant === 'title' || variant === 'heading' ? 'header' : undefined)
@@ -75,6 +77,9 @@ export function Screen ({
 }: ScreenProps) {
 	const { colors } = useAppTheme()
 	const { direction, t } = useI18n()
+	const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
+	const content = useRef<React.ComponentRef<typeof View>>(null)
+	const viewport = useMemo(() => ({ scroll, content }), [])
 	const header = title || onBack ? (
 		<View style={styles.header}>
 			{onBack ? (
@@ -101,12 +106,15 @@ export function Screen ({
 			>
 				{isScrollable ? (
 					<ScrollView
+						ref={scroll}
 						keyboardShouldPersistTaps="handled"
+						keyboardDismissMode="on-drag"
+						showsVerticalScrollIndicator={false}
 						contentContainerStyle={styles.scroll}
 					>
-						<View style={styles.content}>
+						<View ref={content} collapsable={false} style={styles.content}>
 							{header}
-							{children}
+							<ScrollContext.Provider value={viewport}>{children}</ScrollContext.Provider>
 						</View>
 					</ScrollView>
 				) : (
@@ -182,6 +190,9 @@ export function Button ({
 			onPress={onPress}
 			style={({ pressed }) => [
 				styles.button,
+				variant === 'ghost' && { paddingHorizontal: 9 },
+				isFilled && { minHeight: 52 },
+				pressed && { transform: [{ scale: 0.98 }] },
 				{ backgroundColor },
 				(pressed || isBlocked) && styles.dimmed,
 			]}
@@ -191,7 +202,7 @@ export function Button ({
 			) : (
 				<AppText
 					isCentered
-					style={{ color: foreground, fontFamily: fonts.semibold }}
+					style={{ color: foreground, fontFamily: fonts.semibold, flexShrink: 1 }}
 				>
 					{label}
 				</AppText>
@@ -201,42 +212,69 @@ export function Button ({
 }
 
 interface FieldProps extends TextInputProps {
+	focusRequest?: object
 	label: string
 	error?: string
 	hint?: string
 	isLtr?: boolean
+	currencyCode?: string
+	allowNegative?: boolean
+	leadingIcon?: React.ComponentProps<typeof Ionicons>['name']
+	hideLabel?: boolean
 }
 
 /** Renders a labeled input with validation and optional password visibility. */
 export function Field ({
+	focusRequest,
 	label,
 	error,
 	hint,
 	isLtr = false,
+	currencyCode,
+	allowNegative,
+	leadingIcon,
+	hideLabel,
 	secureTextEntry,
 	style,
 	...props
 }: FieldProps) {
 	const { colors } = useAppTheme()
 	const { isRtl, t } = useI18n()
+	const input = useRef<React.ComponentRef<typeof TextInput>>(null)
+	const anchor = useValidationFocus(error ? focusRequest : undefined, input, true)
 	const [focused, setFocused] = useState(false)
 	const [isVisible, setIsVisible] = useState(false)
 	const toggleVisibility = () => setIsVisible((value) => !value)
 	const isFieldRtl = isRtl && !isLtr
+	const icon = leadingIcon || (secureTextEntry ? 'lock-closed-outline' : props.keyboardType === 'email-address' ? 'mail-outline' : null)
+	const amount = props.value || ''
 
 	return (
-		<View style={styles.field}>
-			<AppText style={styles.label} variant="caption">{label}</AppText>
+		<View ref={anchor} collapsable={false} style={styles.field}>
+			{!hideLabel && <AppText style={styles.label} variant="caption">{label}</AppText>}
 			<View
 				style={[
 					styles.inputRow,
+					currencyCode && { paddingHorizontal: 12, direction: 'ltr', borderRadius: 20 },
+					focused && { boxShadow: '0 0 0 3px ' + colors.primary + '20' },
 					{
 						backgroundColor: colors.surface,
 						borderColor: error ? colors.danger : focused ? colors.primary : colors.border,
 					},
 				]}
 			>
+				{icon && <Ionicons name={icon} size={20} color={focused ? colors.primary : colors.muted} style={{ marginHorizontal: 10 }} />}
+				{allowNegative && (
+					<Pressable accessibilityRole="button" accessibilityLabel={isRtl ? 'تغيير إشارة المبلغ' : 'Change amount sign'}
+						onPress={() => props.onChangeText?.(amount.startsWith('-') ? amount.slice(1) : '-' + amount)}
+						style={{ padding: 10 }}>
+						<AppText style={{ color: colors.primary, fontSize: 22 }}>±</AppText>
+					</Pressable>
+				)}
 				<TextInput
+					ref={input}
+					selectionColor={colors.primary}
+					{...(Platform.OS === 'web' ? { dir: isFieldRtl ? 'rtl' : 'ltr' } : {})}
 					{...props}
 					accessibilityLabel={label}
 					onFocus={(event) => { setFocused(true); props.onFocus?.(event) }}
@@ -246,6 +284,7 @@ export function Field ({
 					secureTextEntry={Boolean(secureTextEntry) && !isVisible}
 					style={[
 						styles.input,
+						currencyCode && { minHeight: 76, fontSize: 30, fontFamily: fonts.semibold, paddingHorizontal: 8, fontVariant: ['tabular-nums'] },
 						{
 							color: colors.text,
 							// Android EditText uses physical gravity, unlike static Text.
@@ -256,6 +295,11 @@ export function Field ({
 						style,
 					]}
 				/>
+				{currencyCode ? (
+					<View style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: colors.primarySoft }}>
+						<AppText style={{ color: colors.primaryInk, fontFamily: fonts.semibold }}>{currencyCode}</AppText>
+					</View>
+				) : null}
 				{secureTextEntry ? (
 					<Pressable onPress={toggleVisibility} accessibilityRole="button"
 						accessibilityLabel={t(isVisible ? 'hidePassword' : 'showPassword')}
@@ -336,22 +380,30 @@ export const PrivacyContext = createContext(false)
 export function Dialog ({ isVisible, title, children, onClose }: DialogProps) {
 	const { direction, t } = useI18n()
 	const isPrivate = useContext(PrivacyContext)
+	const { colors } = useAppTheme()
 	return (
 		<Modal
 			visible={isVisible && !isPrivate}
 			transparent
-			animationType="fade"
+			animationType="slide"
 			onRequestClose={onClose}
 		>
-			<View style={[styles.overlay, { direction }]}>
-				<View accessibilityViewIsModal style={styles.dialog}>
-					<Card>
-						<AppText variant="heading">{title}</AppText>
+			<KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.overlay, { direction }]}>
+				<Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
+				<SafeAreaView edges={['bottom']} accessibilityViewIsModal style={styles.dialog}>
+					<Card style={{ borderRadius: 28, paddingTop: 10, flexShrink: 1 }}>
+						<View style={{ width: 38, height: 4, backgroundColor: '#82919D', borderRadius: 3, alignSelf: 'center' }} />
+						<View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+							<AppText variant="heading" style={{ flex: 1 }}>{title}</AppText>
+							<Pressable accessibilityRole="button" accessibilityLabel={t('close')} onPress={onClose}
+								style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+								<Ionicons name="close" size={24} color={colors.text} />
+							</Pressable>
+						</View>
 						{children}
-						<Button label={t('close')} onPress={onClose} variant="ghost" />
 					</Card>
-				</View>
-			</View>
+				</SafeAreaView>
+			</KeyboardAvoidingView>
 		</Modal>
 	)
 }
@@ -397,8 +449,8 @@ const styles = StyleSheet.create({
 	},
 	heading: {
 		fontFamily: fonts.semibold,
-		fontSize: 20,
-		lineHeight: 32,
+		fontSize: 19,
+		lineHeight: 30,
 	},
 	body: {
 		fontFamily: fonts.regular,
@@ -412,11 +464,11 @@ const styles = StyleSheet.create({
 	},
 	label: { fontFamily: fonts.medium, fontSize: 15, lineHeight: 25 },
 	card: {
-		borderWidth: 1,
-		borderRadius: 21,
+		borderWidth: StyleSheet.hairlineWidth,
+		borderRadius: 22,
 		padding: spacing.md,
 		gap: 12,
-		boxShadow: '0 3px 10px rgba(6,47,36,0.04)',
+		boxShadow: '0 4px 16px rgba(8,29,47,0.055)',
 	},
 	button: {
 		minHeight: 48,
@@ -450,10 +502,10 @@ const styles = StyleSheet.create({
 	},
 	overlay: {
 		flex: 1,
-		backgroundColor: 'rgba(0,0,0,0.5)',
-		justifyContent: 'center',
+		backgroundColor: 'rgba(0,10,22,0.58)',
+		justifyContent: 'flex-end',
 		alignItems: 'center',
-		padding: spacing.lg,
+		padding: 10,
 	},
-	dialog: { width: '100%', maxWidth: 480 },
+	dialog: { width: '100%', maxWidth: 540, maxHeight: '95%' },
 })

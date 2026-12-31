@@ -1,3 +1,4 @@
+import { categoryTree } from '../../lib/category-style'
 import { budgetProgress, idList } from '../../lib/finance'
 import { fromMinor, normalizeNumber, toMinor } from '../../lib/money'
 import type { Data, Entity } from '../../sync/types'
@@ -100,13 +101,23 @@ export function getRange (
 	return { from: from.toISOString(), to: to.toISOString() }
 }
 
+// Compare local calendar days so DST changes do not shift the start or add a day.
+function dayCount (range: Range) {
+	const day = (iso: string) => {
+		const d = new Date(iso)
+		return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+	}
+	return Math.max(1, 1 + (day(range.to) - day(range.from)) / 86400000)
+}
+
 /** Returns the preceding range of equal length. */
 export function previousRange (range: Range): Range {
-	const from = new Date(range.from).getTime()
-	const to = new Date(range.to).getTime()
+	const start = new Date(range.from)
+	const end = new Date(start.getTime() - 1)
+	start.setDate(start.getDate() - dayCount(range))
 	return {
-		from: new Date(from - (to - from) - 1).toISOString(),
-		to: new Date(from - 1).toISOString(),
+		from: start.toISOString(),
+		to: end.toISOString(),
 	}
 }
 
@@ -137,16 +148,27 @@ export function visibleTransactions (records: Records): Data[] {
 	})
 }
 
+function categoryScope (records: Records, root: string) {
+	if (!root) return null
+	const tree = categoryTree(records.Category)
+	const ids = new Set([root])
+	for (const c of records.Category) {
+		if (tree.path(c).some(parent => parent.id === root)) ids.add(c.id)
+	}
+	return ids
+}
+
 /** Applies wallet, bank, and optional category filters. */
 export function filterTransactions (
 	records: Records,
 	filters: Filters,
 	range?: Range,
 ): Data[] {
+	const scope = categoryScope(records, filters.categoryId)
 	return visibleTransactions(records).filter((tx) =>
 		(!filters.walletId || tx.accountId === filters.walletId) &&
 		(!filters.bankAccountId || tx.bankAccountId === filters.bankAccountId) &&
-		(!filters.categoryId || tx.categoryId === filters.categoryId) &&
+		(!scope || scope.has(tx.categoryId)) &&
 		(!range || inRange(tx, range)),
 	)
 }
@@ -167,12 +189,7 @@ export function summarize (
 		if (tx.type === 'INCOME') income += minor(tx, currency)
 		else if (tx.type === 'EXPENSE') expense += minor(tx, currency)
 	}
-	const days = Math.max(
-		1,
-		Math.ceil(
-			(new Date(range.to).getTime() - new Date(range.from).getTime()) / 86400000,
-		),
-	)
+	const days = dayCount(range)
 	return {
 		income: fromMinor(income, currency),
 		expense: fromMinor(expense, currency),
@@ -303,20 +320,21 @@ export function selectedBudgets (
 	filters: Filters,
 	now = new Date(),
 ) {
+	const scope = categoryScope(records, filters.categoryId)
 	const transactions = visibleTransactions(records)
 	const wallets = new Map(records.Account.map((a) => [a.id, a]))
 	return records.Budget
 		.filter((budget) => {
 			if (!wallets.has(budget.accountId)) return false
 			if (filters.walletId && budget.accountId !== filters.walletId) return false
-			if (filters.categoryId) {
+			if (scope) {
 				const categories = idList(budget.categoryIds)
 				const items = idList(budget.categoryItemIds)
 				const hasItem = records.CategoryItem.some(
-					(item) => items.includes(item.id) && item.categoryId === filters.categoryId,
+					(item) => items.includes(item.id) && scope.has(item.categoryId),
 				)
 				if ((categories.length || items.length) &&
-					!categories.includes(filters.categoryId) && !hasItem) return false
+					!categories.some(id => scope.has(id)) && !hasItem) return false
 			}
 			return true
 		})

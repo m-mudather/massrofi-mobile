@@ -1,3 +1,8 @@
+import { FieldError } from '../lib/field-errors'
+import { WalletAppearance, walletDefaults } from '../ui/wallet-appearance'
+import { View } from 'react-native'
+import Ionicons from '@expo/vector-icons/Ionicons'
+import { useAppTheme } from '../ui/theme-context'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, getSession, type User } from '../api/client'
 import { useApp } from '../auth/app-context'
@@ -52,6 +57,29 @@ export function OnboardingScreen () {
 	return <OnboardingContent key={user.id} />
 }
 
+function SetupStep ({ step }: { step: 1 | 2 }) {
+	const { colors } = useAppTheme()
+	const tr = useText()
+	return (
+		<View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+			<View style={{ padding: 14, borderRadius: 18, backgroundColor: colors.primarySoft }}>
+				<Ionicons name={step === 1 ? 'wallet-outline' : 'card-outline'} size={28} color={colors.primary} />
+			</View>
+			<View style={{ flex: 1, gap: 8 }}>
+				<AppText variant="caption" isMuted>
+					{step === 1 ? tr('Step 1 of 2', 'الخطوة ١ من ٢') : tr('Step 2 of 2', 'الخطوة ٢ من ٢')}
+				</AppText>
+				<View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 2, now: step }}
+					style={{ flexDirection: 'row', gap: 6 }}>
+					{[1, 2].map(index => (
+						<View key={index} style={{ height: 6, flex: 1, borderRadius: 4, backgroundColor: index <= step ? colors.primary : colors.border }} />
+					))}
+				</View>
+			</View>
+		</View>
+	)
+}
+
 function OnboardingContent () {
 	const app = useApp()
 	const tr = useText()
@@ -60,7 +88,11 @@ function OnboardingContent () {
 	const actions = useAccountActions()
 	const [wallet, setWallet] = useState<Wallet | null>(null)
 	const [name, setName] = useState('')
+	const [icon, setIcon] = useState<string>(walletDefaults.icon)
+	const [color, setColor] = useState<string>(walletDefaults.color)
 	const [currency, setCurrency] = useState('SAR')
+	const [bankIcon, setBankIcon] = useState('card')
+	const [bankColor, setBankColor] = useState('#2563CB')
 	const [bankName, setBankName] = useState('')
 	const [bankType, setBankType] = useState('CHECKING')
 	const [currencies, setCurrencies] = useState<Currency[]>(
@@ -205,10 +237,10 @@ function OnboardingContent () {
 		void actions.run(async () => {
 			const trimmed = name.trim()
 			if (!trimmed) {
-				throw new Error(tr('Enter a wallet name', 'أدخل اسم المحفظة'))
+				throw new FieldError('name', tr('Enter a wallet name', 'أدخل اسم المحفظة'))
 			}
 			if (!currencies.some((c) => c.code === currency)) {
-				throw new Error(tr('Select a supported currency', 'اختر عملة مدعومة'))
+				throw new FieldError('currency', tr('Select a supported currency', 'اختر عملة مدعومة'))
 			}
 			if (getSession()?.user.id !== userId) {
 				throw new Error(tr('The signed-in account changed', 'تغيّر الحساب المسجّل'))
@@ -231,7 +263,7 @@ function OnboardingContent () {
 				try {
 					const result = await api<{ account: Wallet }>('/api/accounts', {
 						method: 'POST',
-						json: { name: trimmed, currency },
+						json: { name: trimmed, currency, icon, color },
 					})
 					selectWallet(result.account)
 				} catch (err) {
@@ -247,6 +279,7 @@ function OnboardingContent () {
 				actions.synchronize()
 			} else {
 				const id = await app.mutate('Account', 'create', null, {
+					icon, color,
 					name: trimmed,
 					currency,
 				})
@@ -269,7 +302,7 @@ function OnboardingContent () {
 			}
 			const trimmed = bankName.trim()
 			if (!trimmed) {
-				throw new Error(tr('Enter a bank account name', 'أدخل اسم الحساب البنكي'))
+				throw new FieldError('bankName', tr('Enter a bank account name', 'أدخل اسم الحساب البنكي'))
 			}
 			if (getSession()?.user.id !== userId || !store) {
 				throw new Error(tr('The signed-in account changed', 'تغيّر الحساب المسجّل'))
@@ -316,7 +349,7 @@ function OnboardingContent () {
 						json: {
 							accountId: current.id,
 							name: trimmed,
-							type: bankType,
+							type: bankType, icon: bankIcon, color: bankColor,
 							initialBalance: 0,
 						},
 					})
@@ -346,7 +379,7 @@ function OnboardingContent () {
 			await app.mutate('BankAccount', 'create', null, {
 				accountId: current.id,
 				name: trimmed,
-				type: bankType,
+				type: bankType, icon: bankIcon, color: bankColor,
 				initialBalance: 0,
 			})
 			finish(current.id, true)
@@ -410,9 +443,7 @@ function OnboardingContent () {
 			{isInitialized ? (
 				!wallet ? (
 					<Card>
-						<AppText variant="caption" isMuted>
-							{tr('Step 1 of 2', 'الخطوة ١ من ٢')}
-						</AppText>
+						<SetupStep step={1} />
 						<AppText variant="heading">
 							{tr('Create your first wallet', 'أنشئ محفظتك الأولى')}
 						</AppText>
@@ -424,13 +455,17 @@ function OnboardingContent () {
 						</AppText>
 						<Field
 							label={tr('Wallet name', 'اسم المحفظة')}
+							focusRequest={actions.fieldErrors}
+							error={actions.fieldErrors['name']}
 							value={name}
-							onChangeText={setName}
+							onChangeText={actions.edit('name', setName)}
 							placeholder={tr('Personal wallet', 'المحفظة الشخصية')}
 							editable={!actions.isBusy}
 						/>
 						<Select
 							label={tr('Currency', 'العملة')}
+							focusRequest={actions.fieldErrors}
+							error={actions.fieldErrors['currency']}
 							value={currency}
 							required
 							options={currencies.map((c) => {
@@ -441,9 +476,12 @@ function OnboardingContent () {
 								}
 							})}
 							onChange={(value) => {
+								actions.clearField('currency')
 								if (!actions.isBusy) setCurrency(value)
 							}}
 						/>
+						<WalletAppearance name={name} currency={currency} icon={icon} color={color}
+							onIcon={setIcon} onColor={setColor} />
 						<ActionNotice actions={actions} />
 						<Button
 							label={tr('Create wallet and continue', 'إنشاء المحفظة والمتابعة')}
@@ -454,9 +492,7 @@ function OnboardingContent () {
 					</Card>
 				) : (
 					<Card>
-						<AppText variant="caption" isMuted>
-							{tr('Step 2 of 2', 'الخطوة ٢ من ٢')}
-						</AppText>
+						<SetupStep step={2} />
 						<AppText variant="heading">
 							{tr('Add your first bank account', 'أضف حسابك البنكي الأول')}
 						</AppText>
@@ -468,8 +504,10 @@ function OnboardingContent () {
 						</AppText>
 						<Field
 							label={tr('Bank account name', 'اسم الحساب البنكي')}
+							focusRequest={actions.fieldErrors}
+							error={actions.fieldErrors['bankName']}
 							value={bankName}
-							onChangeText={setBankName}
+							onChangeText={actions.edit('bankName', setBankName)}
 							placeholder={tr('Main account', 'الحساب الرئيسي')}
 							editable={!actions.isBusy}
 						/>
@@ -485,6 +523,8 @@ function OnboardingContent () {
 								if (!actions.isBusy) setBankType(value)
 							}}
 						/>
+						<WalletAppearance bank name={bankName} currency={wallet.currency} icon={bankIcon} color={bankColor}
+							onIcon={setBankIcon} onColor={setBankColor} />
 						<ActionNotice actions={actions} />
 						<Button
 							label={tr('Finish setup', 'إنهاء الإعداد')}

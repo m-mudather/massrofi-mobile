@@ -1,5 +1,8 @@
-import { useState } from 'react'
-import { View } from 'react-native'
+import { FieldError } from '../lib/field-errors'
+import { categoryTree } from '../lib/category-style'
+import { WalletBadge, walletDefaults } from '../ui/wallet-appearance'
+import { Fragment, useState } from 'react'
+import { Pressable, View } from 'react-native'
 import { useI18n } from '../i18n/i18n-context'
 import { useText } from '../i18n/use-text'
 import {
@@ -30,6 +33,8 @@ import {
 } from '../ui/primitives'
 import { useAppTheme } from '../ui/theme-context'
 
+const categoryResets = { type: ['parentId'] }
+
 export type ManagedEntity =
 	| 'Account'
 	| 'BankAccount'
@@ -53,6 +58,7 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 	const [editing, setEditing] = useState<Data | 'new' | null>(
 		params.create ? 'new' : null,
 	)
+	const [newParent, setNewParent] = useState<Data | null>(null)
 	const [action, setAction] = useState<Data | null>(null)
 	const [schedule, setSchedule] = useState<string | null>(null)
 	const [showArchived, setShowArchived] = useState(false)
@@ -102,15 +108,16 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 	}
 	const nameField: FormField = {
 		key: 'name',
-		label: tr('Name', 'الاسم'),
+		label: entity === 'Account' ? tr('Wallet name', 'اسم المحفظة') : tr('Name', 'الاسم'),
 		required: true,
 	}
 	const categories = f.records.Category
+	const tree = categoryTree(categories)
 	const categoryField: FormField = {
 		key: 'categoryId',
 		label: tr('Category', 'التصنيف'),
 		type: 'select',
-		options: recordOptions(categories),
+		options: tree.options(f.name),
 	}
 	const contactField: FormField = {
 		key: 'contactId',
@@ -186,7 +193,7 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 						key: 'parentId',
 						label: tr('Parent category', 'التصنيف الرئيسي'),
 						type: 'select' as const,
-						options: recordOptions(categories),
+						options: tree.options(f.name),
 					},
 				] : []),
 				...appearance,
@@ -239,7 +246,7 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 				] : []),
 				{ key: 'title', label: tr('Title', 'العنوان'), required: true },
 				{ key: 'endDate', label: tr('Due date', 'تاريخ الاستحقاق'), type: 'date' },
-				{ key: 'installmentCount', label: tr('Number of installments', 'عدد الأقساط'), type: 'number' },
+				{ key: 'installmentCount', integer: true, label: tr('Number of installments', 'عدد الأقساط'), type: 'number' },
 				{ key: 'installmentAmount', label: tr('Installment amount', 'مبلغ القسط'), type: 'money' },
 				frequency,
 				note,
@@ -342,6 +349,8 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 				...(entity === 'RecurringRule' ? { startDate: current.nextRunAt } : {}),
 			}
 		: {
+				...(entity === 'Account' || entity === 'BankAccount'
+					? { ...walletDefaults, icon: entity === 'Account' ? walletDefaults.icon : 'card' } : {}),
 				accountId: entity === 'ShoppingList' ? (f.walletId || '') : defaultWallet,
 				currency: 'SAR',
 				type: entity === 'BankAccount'
@@ -358,6 +367,7 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 				unitPrice: 0,
 				currentAmount: 0,
 				categoryId: params.categoryId || '',
+				...(entity === 'Category' && newParent ? { parentId: newParent.id, type: newParent.type } : {}),
 				isActive: true,
 			}
 
@@ -416,18 +426,19 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 	) => {
 		if (entity === 'ListItem') {
 			if (values.quantity !== undefined && values.quantity !== null && values.quantity <= 0) {
-				throw new Error(tr('Quantity must be positive', 'يجب أن تكون الكمية أكبر من صفر'))
+				throw new FieldError('quantity', tr('Quantity must be positive', 'يجب أن تكون الكمية أكبر من صفر'))
 			}
 		}
 		if (entity === 'Debt' && values.installmentCount != null) {
 			if (!Number.isInteger(values.installmentCount) || values.installmentCount <= 0) {
-				throw new Error(tr('Installment count must be a positive integer', 'يجب أن يكون عدد الأقساط عددًا صحيحًا موجبًا'))
+				throw new FieldError('installmentCount', tr('Installment count must be a positive integer', 'يجب أن يكون عدد الأقساط عددًا صحيحًا موجبًا'))
 			}
 		}
 		if (isNew) {
 			const data = Object.fromEntries(
 				Object.entries(values).filter(([, value]) => value !== null && value !== ''),
 			)
+			if (entity === 'CategoryItem' && !data.color) data.color = null
 			if (entity === 'ListItem') data.listId = params.id
 			if (entity === 'CategoryItem' && !data.nameEn) data.nameEn = data.nameAr
 			const id = await f.mutate(entity, 'create', null, data)
@@ -449,7 +460,7 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 	if (editing) {
 		return (
 			<Screen
-				title={`${isNew ? tr('Add', 'إضافة') : tr('Edit', 'تعديل')} — ${titles[entity]}`}
+				title={entity === 'Account' ? (isNew ? tr('New wallet', 'محفظة جديدة') : tr('Edit wallet', 'تعديل المحفظة')) : `${isNew ? tr('Add', 'إضافة') : tr('Edit', 'تعديل')} — ${titles[entity]}`}
 				onBack={() => {
 					setEditing(null)
 					if (params.create) f.goBack()
@@ -457,6 +468,18 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 			>
 				<Form
 					key={current?.id || 'new'}
+					clearOnChange={entity === 'Category' ? categoryResets : undefined}
+					categoryAppearance={entity === 'Category' || entity === 'CategoryItem' ? values => {
+						const parent = tree.byId.get(entity === 'CategoryItem'
+							? values.categoryId ?? current?.categoryId
+							: values.parentId ?? current?.parentId)
+						const type = values.type || current?.type || parent?.type || 'EXPENSE'
+						return {
+							...tree.style(parent || { id: '', type }, { ...values, id: '' }),
+							type, hasParent: Boolean(parent), name: f.name({ ...values, id: '' }),
+						}
+					} : undefined}
+					appearance={entity === 'Account' || entity === 'BankAccount' ? entity : undefined}
 					fields={fields}
 					initial={initial}
 					currency={(values) => {
@@ -464,6 +487,7 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 						if (entity === 'ListItem') return f.currency(list?.accountId)
 						return f.currency(values.accountId || current?.accountId || defaultWallet)
 					}}
+					submitLabel={entity === 'Account' ? (isNew ? tr('Create wallet', 'إنشاء المحفظة') : tr('Save changes', 'حفظ التعديلات')) : undefined}
 					onSubmit={handleSave}
 					onCancel={() => {
 						setEditing(null)
@@ -529,7 +553,7 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 					onCancel={() => setAction(null)}
 					onSubmit={async (values) => {
 						if (isDebt && values.amount > addMoney(action.principal, -action.paid, currencyFor(action)) + 0.0001) {
-							throw new Error(tr('Payment exceeds remaining debt', 'الدفعة أكبر من المبلغ المتبقي من الدين'))
+							throw new FieldError('amount', tr('Payment exceeds remaining debt', 'الدفعة أكبر من المبلغ المتبقي من الدين'))
 						}
 						const data = Object.fromEntries(
 							Object.entries(values).filter(([, value]) => value !== null),
@@ -545,7 +569,7 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 		)
 	}
 
-	let items = f.records[entity]
+	let items = entity === 'Category' ? tree.sorted : f.records[entity]
 	if (bankDetail) items = [bankDetail]
 	else if (entity === 'BankAccount' && (params.accountId || f.walletId)) {
 		items = items.filter((r) => r.accountId === (params.accountId || f.walletId))
@@ -576,7 +600,7 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 		>
 			{error ? <AppText accessibilityRole="alert" style={{ color: colors.danger }}>{error}</AppText> : null}
 			{canCreate && !bankDetail ? (
-				<Button label={tr('Add', 'إضافة')} onPress={() => setEditing('new')} />
+				<Button label={entity === 'Account' ? tr('New wallet', 'محفظة جديدة') : tr('Add', 'إضافة')} onPress={() => { setNewParent(null); setEditing('new') }} />
 			) : null}
 			{entity === 'Account' ? (
 				<Row>
@@ -614,7 +638,9 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 					description={tr('Add your first record to get started.', 'أضف أول سجل للبدء.')}
 				/>
 			) : null}
-			{items.map((record) => {
+			{items.map((record, index) => {
+				const category = entity === 'Category' ? record : entity === 'CategoryItem' ? tree.byId.get(record.categoryId) : undefined
+				const depth = entity === 'Category' ? Math.max(0, tree.path(record).length - 1) : 0
 				const budget = entity === 'Budget'
 					? budgetProgress(record, f.records.Transaction, currencyFor(record))
 					: null
@@ -626,9 +652,17 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 							? record.paid / record.principal
 							: null
 				return (
-					<Card key={record.id}>
+					<Fragment key={record.id}>
+					{entity === 'Category' && items[index - 1]?.type !== record.type && (
+						<AppText variant="heading">{labelFor(record.type, locale)}</AppText>
+					)}
+					<Card style={{ marginStart: Math.min(depth, 2) * 14 }}>
 						<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-							{record.color ? (
+							{entity === 'Account' || entity === 'BankAccount' ? (
+								<WalletBadge icon={record.icon} color={record.color} bank={entity === 'BankAccount'} />
+							) : category || entity === 'CategoryItem' ? (
+								<WalletBadge {...tree.style(category, entity === 'CategoryItem' ? record : undefined)} />
+							) : record.color ? (
 								<View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: record.color }} />
 							) : null}
 							<AppText variant="heading" style={{ flex: 1 }}>
@@ -641,7 +675,7 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 						) : null}
 						{entity === 'Account' || entity === 'BankAccount' ? (
 							<>
-								<AppText variant="heading">{money(record.balance || 0, record)}</AppText>
+								<AppText variant="title" style={{ fontVariant: ['tabular-nums'] }}>{money(record.balance || 0, record)}</AppText>
 								<AppText isMuted>
 									{entity === 'Account'
 										? `${record.currency} · ${labelFor(record.accessRole || 'OWNER', locale)}`
@@ -654,12 +688,14 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 								{f.records.BankAccount.filter(
 									(b) => b.accountId === record.id && (showArchived || !b.isArchived),
 								).map((bank) => (
-									<Button
-										key={bank.id}
-										variant="ghost"
-										label={`${bank.name} · ${formatMoney(bank.balance, record.currency, locale)}`}
+									<Pressable key={bank.id} accessibilityRole="button"
 										onPress={() => f.navigate('bank-accounts', { id: bank.id })}
-									/>
+										style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10,
+											paddingVertical: 6, opacity: pressed ? 0.65 : 1 })}>
+										<WalletBadge bank icon={bank.icon} color={bank.color} />
+										<AppText numberOfLines={2} style={{ flex: 1 }}>{bank.name}</AppText>
+										<AppText style={{ flexShrink: 1 }}>{formatMoney(bank.balance, record.currency, locale)}</AppText>
+									</Pressable>
 								))}
 								<Row>
 									{f.canWrite(record.id) ? (
@@ -683,6 +719,10 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 									{labelFor(record.type, locale)}
 									{record.parentId ? ` · ${f.name(f.find('Category', record.parentId))}` : ''}
 								</AppText>
+								{editable(record) && !record.parentId && (
+									<Button label={tr('Add subcategory', 'إضافة تصنيف فرعي')} variant="ghost"
+										onPress={() => { setNewParent(record); setEditing('new') }} />
+								)}
 								<Button
 									label={`${tr('Items', 'العناصر')} (${f.records.CategoryItem.filter((i) => i.categoryId === record.id).length})`}
 									variant="secondary"
@@ -814,6 +854,7 @@ export function EntitiesScreen ({ entity }: { entity: ManagedEntity }) {
 							</AppText>
 						)) : null}
 					</Card>
+					</Fragment>
 				)
 			})}
 		</Screen>

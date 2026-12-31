@@ -1,3 +1,7 @@
+import { Pressable, ScrollView } from 'react-native'
+import Ionicons from '@expo/vector-icons/Ionicons'
+import { categoryTree } from '../../lib/category-style'
+import { dateEntry } from '../../lib/number-entry'
 import { useMemo, useState } from 'react'
 import { Platform, View } from 'react-native'
 import * as Print from 'expo-print'
@@ -11,6 +15,7 @@ import {
 	filterTransactions,
 	getRange,
 	localDay,
+	parseDay,
 	type Filters,
 	type Period,
 } from './analytics'
@@ -73,6 +78,7 @@ export function useReportFilters () {
 		customTo,
 		setCustomFrom,
 		setCustomTo,
+		isWalletMissing, isBankMissing,
 		isUnavailable: isWalletMissing || isBankMissing,
 		setWallet: (value: string) => {
 			setWallet(value)
@@ -90,91 +96,111 @@ export function FilterControls ({ state }: { state: ReportFilterState }) {
 	const f = useFinance()
 	const tr = useText()
 	const { filters } = state
+	const { colors } = useAppTheme()
+	const [expanded, setExpanded] = useState(false)
+	const invalidDate = tr('Enter a valid date (YYYY-MM-DD)', 'أدخل تاريخًا صحيحًا بصيغة YYYY-MM-DD')
+	const from = parseDay(state.customFrom)
+	const to = parseDay(state.customTo)
+	const tree = categoryTree(f.records.Category)
+	const scope = [
+		f.name(f.find('Account', filters.walletId)),
+		f.name(f.find('BankAccount', filters.bankAccountId)),
+		...tree.path(tree.byId.get(filters.categoryId)).map(f.name),
+	].filter(Boolean).join(' · ')
 	return (
-		<Card>
-			<Select
-				label={tr('Period', 'الفترة')}
-				value={state.period}
-				required
-				options={state.periods}
-				onChange={(value) => state.setPeriod(value as Period)}
-			/>
+		<View style={{ gap: 8 }}>
+			<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
+				{state.periods.map(p => (
+					<Pressable key={p.value} accessibilityRole="button" accessibilityState={{ selected: state.period === p.value }}
+						onPress={() => state.setPeriod(p.value)}
+						style={{ paddingHorizontal: 15, minHeight: 44, justifyContent: 'center', borderRadius: 18,
+							backgroundColor: state.period === p.value ? colors.primary : colors.surface }}>
+						<AppText variant="caption" style={{ color: state.period === p.value ? colors.onPrimary : colors.text }}>{p.label}</AppText>
+					</Pressable>
+				))}
+			</ScrollView>
+			<Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)}
+				style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 10 }}>
+				<Ionicons name="options-outline" size={20} color={colors.primary} />
+				<AppText numberOfLines={2} style={{ flex: 1 }}>{scope || tr('All wallets', 'كل المحافظ')}</AppText>
+				<AppText variant="caption" isMuted>{tr('Filters', 'الفلاتر')}</AppText>
+				<Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.muted} />
+			</Pressable>
 			{state.period === 'custom' ? (
 				<>
 					<Field
 						label={tr('From', 'من')}
 						value={state.customFrom}
-						onChangeText={state.setCustomFrom}
+						error={from ? undefined : invalidDate}
+						inputMode="numeric" keyboardType="number-pad" selectTextOnFocus
+						onChangeText={value => state.setCustomFrom(dateEntry(value))}
 						placeholder="YYYY-MM-DD"
 						isLtr
 					/>
 					<Field
 						label={tr('To', 'إلى')}
 						value={state.customTo}
-						onChangeText={state.setCustomTo}
+						error={!to ? invalidDate : from && to < from
+							? tr('End date must be on or after the start date', 'تاريخ النهاية يجب أن يساوي تاريخ البداية أو يليه') : undefined}
+						inputMode="numeric" keyboardType="number-pad" selectTextOnFocus
+						onChangeText={value => state.setCustomTo(dateEntry(value))}
 						placeholder="YYYY-MM-DD"
 						isLtr
 					/>
-					{!state.range ? (
-						<ErrorText message={tr(
-							'Enter valid dates (YYYY-MM-DD), with the end on or after the start.',
-							'أدخل تواريخ صحيحة (YYYY-MM-DD)، بحيث يكون تاريخ النهاية مساويًا لتاريخ البداية أو بعده.',
-						)} />
-					) : null}
 				</>
 			) : null}
-			<Select
-				label={tr('Wallet', 'المحفظة')}
-				value={filters.walletId}
-				required
-				onChange={state.setWallet}
-				options={[
-					{ value: '', label: tr('All wallets', 'جميع المحافظ') },
-					...f.records.Account.map((w) => ({
-						value: w.id,
-						label: `${w.name} (${w.currency})${w.isArchived
-							? tr(' — archived', ' — مؤرشفة') : ''}`,
-					})),
-				]}
-			/>
-			<Select
-				label={tr('Bank account', 'الحساب البنكي')}
-				value={filters.bankAccountId}
-				required
-				onChange={state.setBank}
-				options={[
-					{ value: '', label: tr('All bank accounts', 'جميع الحسابات') },
-					...f.records.BankAccount
-						.filter((b) => !filters.walletId || b.accountId === filters.walletId)
-						.map((b) => ({
-							value: b.id,
-							label: filters.walletId
-								? String(b.name)
-								: `${b.name} — ${f.name(f.find('Account', b.accountId))}`,
-						})),
-				]}
-			/>
-			<Select
-				label={tr('Category', 'التصنيف')}
-				value={filters.categoryId}
-				required
-				onChange={state.setCategory}
-				options={[
-					{ value: '', label: tr('All categories', 'جميع التصنيفات') },
-					...f.records.Category.map((c) => ({
-						value: c.id,
-						label: `${f.name(c)} (${c.type === 'INCOME'
-							? tr('Income', 'دخل') : tr('Expense', 'مصروف')})`,
-					})),
-				]}
-			/>
-			{state.isUnavailable ? (
-				<ErrorText message={tr(
-					'The selected wallet or bank is no longer available. Choose another filter.',
-					'المحفظة أو الحساب المحدد لم يعد متاحًا. اختر عامل تصفية آخر.',
-				)} />
-			) : null}
-		</Card>
+			{(expanded || state.isUnavailable) && (
+				<Card>
+					<Select
+						label={tr('Wallet', 'المحفظة')}
+						value={filters.walletId}
+						error={state.isWalletMissing ? tr('Select an available wallet', 'اختر محفظة متاحة') : undefined}
+						required
+						onChange={state.setWallet}
+						options={[
+							{ value: '', label: tr('All wallets', 'جميع المحافظ') },
+							...f.records.Account.map((w) => ({
+								value: w.id,
+								label: `${w.name} (${w.currency})${w.isArchived
+									? tr(' — archived', ' — مؤرشفة') : ''}`,
+							})),
+						]}
+					/>
+					<Select
+						label={tr('Bank account', 'الحساب البنكي')}
+						value={filters.bankAccountId}
+						error={state.isBankMissing ? tr('Select an available account', 'اختر حسابًا متاحًا') : undefined}
+						required
+						onChange={state.setBank}
+						options={[
+							{ value: '', label: tr('All bank accounts', 'جميع الحسابات') },
+							...f.records.BankAccount
+								.filter((b) => !filters.walletId || b.accountId === filters.walletId)
+								.map((b) => ({
+									value: b.id,
+									label: filters.walletId
+										? String(b.name)
+										: `${b.name} — ${f.name(f.find('Account', b.accountId))}`,
+								})),
+						]}
+					/>
+					<Select
+						label={tr('Category', 'التصنيف')}
+						value={filters.categoryId}
+						required
+						onChange={state.setCategory}
+						options={[
+							{ value: '', label: tr('All categories', 'جميع التصنيفات') },
+							...tree.options(f.name),
+						]}
+					/>
+					<Button variant="ghost" label={tr('Clear filters', 'مسح الفلاتر')} onPress={() => {
+						state.setWallet('')
+						state.setCategory('')
+					}} />
+				</Card>
+			)}
+		</View>
 	)
 }
 

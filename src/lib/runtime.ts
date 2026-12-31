@@ -1,6 +1,6 @@
-import Constants from 'expo-constants'
+import { isRunningInExpoGo } from 'expo'
 
-/** True when the JavaScript bundle is running inside the Expo Go app. */
+/** Detect the host module directly. appOwnership can be null in Expo Go. */
 export function isExpoGo (): boolean {
-	return Constants.appOwnership === 'expo'
+	return isRunningInExpoGo()
 }

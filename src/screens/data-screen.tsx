@@ -92,6 +92,7 @@ function DataContent () {
 		if (f.walletId && writable.some((w) => w.id === f.walletId)) return f.walletId
 		return writable[0]?.id || ''
 	})
+	const [invalid, setInvalid] = useState<{ key: 'wallet' | 'bank'; message: string }>()
 	const [bankId, setBankId] = useState('')
 	const [importFile, setImportFile] = useState<PickedFile | null>(null)
 	const [preview, setPreview] = useState<ImportPreview | null>(null)
@@ -157,17 +158,14 @@ function DataContent () {
 			throw new Error(tr('Choose a file first.', 'اختر ملفًا أولًا.'))
 		}
 		if (!wallet) {
-			throw new Error(tr(
-				'Choose a wallet where you can add transactions.',
-				'اختر محفظة يمكنك إضافة عمليات إليها.',
-			))
+			setInvalid({ key: 'wallet', message: tr('Choose a writable wallet', 'اختر محفظة يمكنك إضافة عمليات إليها') })
+			return null
 		}
-		if (bankId && !banks.some((b) => b.id === bankId)) {
-			throw new Error(tr(
-				'The selected bank account is no longer available.',
-				'الحساب البنكي المحدد لم يعد متاحًا.',
-			))
+		if (bankId && !banks.some(b => b.id === bankId)) {
+			setInvalid({ key: 'bank', message: tr('Choose an available account', 'اختر حسابًا متاحًا') })
+			return null
 		}
+		setInvalid(undefined)
 		return {
 			accountId: wallet.id,
 			...(bankId ? { bankAccountId: bankId } : {}),
@@ -189,6 +187,7 @@ function DataContent () {
 	const showPreview = () => void files.run('preview', async () => {
 		files.requireOnline()
 		const payload = importPayload()
+		if (!payload) return
 		setPreview(null)
 		const result = await api<ImportPreview>('/api/imports/preview', {
 			method: 'POST',
@@ -202,6 +201,7 @@ function DataContent () {
 	const confirmImport = () => void files.run('import', async () => {
 		if (!preview || preview.validRows === 0 || preview.validRows > 500) return
 		const payload = importPayload()
+		if (!payload) return
 		const ok = await confirmAction(
 			tr('Confirm import', 'تأكيد الاستيراد'),
 			tr(
@@ -449,6 +449,7 @@ function DataContent () {
 					>
 						<Select
 							label={tr('Destination wallet', 'المحفظة المستهدفة')}
+							focusRequest={invalid} error={invalid?.key === 'wallet' ? invalid.message : undefined}
 							value={walletId}
 							required
 							options={writable.map((w) => ({
@@ -457,6 +458,7 @@ function DataContent () {
 							}))}
 							onChange={(value) => {
 								if (isDisabled) return
+								setInvalid(undefined)
 								setWalletId(value)
 								setBankId('')
 								setPreview(null)
@@ -464,6 +466,7 @@ function DataContent () {
 						/>
 						<Select
 							label={tr('Default bank account (optional)', 'الحساب البنكي الافتراضي (اختياري)')}
+							focusRequest={invalid} error={invalid?.key === 'bank' ? invalid.message : undefined}
 							value={bankId}
 							required
 							options={[
@@ -472,6 +475,7 @@ function DataContent () {
 							]}
 							onChange={(value) => {
 								if (isDisabled) return
+								setInvalid(undefined)
 								setBankId(value)
 								setPreview(null)
 							}}

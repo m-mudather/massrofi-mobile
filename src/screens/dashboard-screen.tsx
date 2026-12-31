@@ -1,3 +1,7 @@
+import { WalletBadge } from '../ui/wallet-appearance'
+import { storageMode } from '../sync/storage-mode'
+import { isExpoGo } from '../lib/runtime'
+import { env } from '../lib/env'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { View, Pressable } from 'react-native'
 import { useAppTheme } from '../ui/theme-context'
@@ -59,8 +63,29 @@ export function DashboardScreen () {
 		.slice(0, 3)
 
 	return (
-		<Screen title={`${tr('Hello', 'مرحبًا')}${f.user?.name ? `${tr(', ', '، ')}${f.user.name}` : ''}`}>
+		<Screen>
+			<View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+				<Pressable accessibilityRole="button" accessibilityLabel={tr('Profile', 'الملف الشخصي')} onPress={() => f.navigate('profile')}
+					style={{ width: 48, height: 48, backgroundColor: colors.primarySoft, borderRadius: 24, alignItems: 'center', justifyContent: 'center' }}>
+					<Ionicons name="person-outline" size={22} color={colors.primary} />
+				</Pressable>
+				<View style={{ flex: 1 }}>
+					<AppText variant="caption" isMuted>{month.toLocaleDateString(locale === 'ar' ? 'ar-EG' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long' })}</AppText>
+					<AppText variant="heading" numberOfLines={1}>{tr('Hello', 'أهلًا')}{f.user?.name ? tr(', ', '، ') + f.user.name.split(' ')[0] : ''}</AppText>
+				</View>
+				<Pressable onPress={() => f.navigate('notifications')} accessibilityRole="button" accessibilityLabel={tr('Notifications', 'الإشعارات')}
+					style={{ backgroundColor: colors.surface, borderRadius: 24, padding: 12 }}>
+					<Ionicons name="notifications-outline" color={colors.text} size={23} />
+				</Pressable>
+			</View>
 			<DashboardTour />
+			{storageMode(isExpoGo(), __DEV__, env.apiUrl) === 'memory' && (
+				<Pressable accessibilityRole="button" onPress={() => f.navigate('sync')}>
+					<AppText variant="caption" style={{ color: colors.danger }}>
+						{tr('Temporary storage · Unsynced changes are lost on exit. Check sync status.', 'تخزين مؤقت · ستفقد التغييرات غير المتزامنة عند الإغلاق. راجع حالة المزامنة.')}
+					</AppText>
+				</Pressable>
+			)}
 			{wallets.length > 1 || f.walletId ? (
 				<Select
 					label={tr('Wallet', 'المحفظة')}
@@ -90,7 +115,8 @@ export function DashboardScreen () {
 							borderRadius: size, top: -size / 2, end: -size / 2, borderWidth: 1, borderColor: '#ffffff24' }} />
 					))}
 					<View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-						<AppText style={{ color: '#ceeee6' }}>{tr('Total balance', 'إجمالي الرصيد')} · {currency}</AppText>
+						{selected.length === 1 && <WalletBadge icon={selected[0].icon} color={selected[0].color} />}
+						<AppText numberOfLines={1} style={{ color: '#ceeee6', flex: 1, marginHorizontal: 8 }}>{selected.length === 1 ? selected[0].name : tr('Total balance', 'إجمالي الرصيد')} · {currency}</AppText>
 						<Pressable accessibilityRole="button" hitSlop={6} onPress={() => setIsHidden(value => !value)}
 							accessibilityLabel={isHidden ? tr('Show balances', 'إظهار الأرصدة') : tr('Hide balances', 'إخفاء الأرصدة')}
 							style={{ padding: 10, backgroundColor: '#ffffff19', borderRadius: 24 }}>
@@ -128,7 +154,7 @@ export function DashboardScreen () {
 				))}
 			</View>}
 			<Pressable accessibilityRole="button" onPress={() => f.navigate('sync')}
-				style={{ flexDirection: 'row', gap: 8, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+				style={{ flexDirection: 'row', gap: 8, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginVertical: -8 }}>
 				<Ionicons name={conflicts ? 'alert-circle-outline' : !f.isOnline ? 'cloud-offline-outline' : f.isSyncing || f.view.queue.length ? 'sync' : 'cloud-done-outline'} size={18} color={conflicts ? colors.danger : colors.muted} />
 				<AppText variant="caption" isMuted style={{ flexShrink: 1 }}>
 					{conflicts ? tr('Review changes', 'مراجعة التغييرات') + ' · ' + conflicts
@@ -151,7 +177,8 @@ export function DashboardScreen () {
 				<Button label={tr('View all', 'عرض الكل')} variant="ghost" onPress={() => f.navigate('history')} />
 			</View>
 			{transactions.length === 0 ? (
-				<StateMessage title={tr('No transactions yet', 'لا توجد عمليات بعد')} />
+				<StateMessage title={tr('No transactions yet', 'لا توجد عمليات بعد')}
+					description={tr('Your latest income and expenses will appear here.', 'ستظهر هنا أحدث مصروفاتك وإيراداتك.')} />
 			) : transactions.slice(0, 8).map((tx) => (
 				<TransactionRow key={tx.id} transaction={tx} hidden={isHidden} />
 			))}

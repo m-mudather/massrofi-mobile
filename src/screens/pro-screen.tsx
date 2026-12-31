@@ -1,3 +1,4 @@
+import { useExpiryClock } from '../lib/use-expiry-clock'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Linking, Platform } from 'react-native'
 import { api, getSession } from '../api/client'
@@ -17,8 +18,14 @@ interface PlanOffer {
 	tier: 'starter' | 'pro'
 }
 
+function checkoutExpired (expiresAt: string) {
+	const expiry = new Date(expiresAt).getTime()
+	return !Number.isFinite(expiry) || expiry <= Date.now()
+}
+
 /** Displays unified subscription status and Google Play purchase options. */
 export function ProScreen () {
+	const now = useExpiryClock()
 	const { store, user, isOnline, goBack } = useApp()
 	const tr = useText()
 	const { locale } = useI18n()
@@ -155,7 +162,7 @@ export function ProScreen () {
 			const allowed = intent.products?.some(
 				(p: any) => p.productId === offer.productId && p.basePlanId === offer.basePlanId,
 			)
-			if (!intent.allowed || !allowed || new Date(intent.expiresAt).getTime() <= Date.now()) {
+			if (!intent.allowed || !allowed || checkoutExpired(intent.expiresAt)) {
 				throw new Error(tr('This subscription is unavailable', 'هذا الاشتراك غير متاح'))
 			}
 			await withExternalActivity(async () => {
@@ -220,7 +227,7 @@ export function ProScreen () {
 	const entitlement = subscription?.entitlement
 	const isActive = Boolean(
 		entitlement?.active &&
-		(!entitlement.expiresAt || new Date(entitlement.expiresAt).getTime() > Date.now()),
+		(!entitlement.expiresAt || new Date(entitlement.expiresAt).getTime() > now),
 	)
 	const tierName = (tier: string) => {
 		if (tier === 'pro') return tr('Pro', 'احترافي')

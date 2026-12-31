@@ -1,3 +1,7 @@
+import { fieldMessages, firstInvalid } from '../lib/field-errors'
+import { LinearGradient } from 'expo-linear-gradient'
+import { storageMode, storageMessage } from '../sync/storage-mode'
+import { isExpoGo } from '../lib/runtime'
 import { Pressable, ActivityIndicator } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 import { hasAndroidGoogleSignIn, selectGoogleAccount } from '../auth/google-android'
@@ -12,7 +16,7 @@ import { useI18n } from '../i18n/i18n-context'
 import { useText } from '../i18n/use-text'
 import { env } from '../lib/env'
 import { normalizeNumber } from '../lib/money'
-import { errorMessage, Row } from '../ui/forms'
+import { errorMessage } from '../ui/forms'
 import { AppText, Button, Card, Field, Screen } from '../ui/primitives'
 import { useAppTheme } from '../ui/theme-context'
 
@@ -101,6 +105,20 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 	const [resetToken, setResetToken] = useState(initialResetToken || '')
 	const [challenge, setChallenge] = useState('')
 	const [error, setError] = useState<string | null>(null)
+	const [errors, setErrors] = useState<Record<string, string>>({})
+	const [focus, setFocus] = useState<{ key: string }>()
+	const showErrors = (messages: Record<string, string>) => {
+		setFocus(firstInvalid(['name', 'email', 'token', 'password', 'code'], messages))
+		setErrors(messages)
+	}
+	const bind = (key: string, change: (text: string) => void) => ({
+		error: errors[key],
+		focusRequest: focus?.key === key ? focus : undefined,
+		onChangeText: (text: string) => {
+			if (errors[key]) setErrors(current => ({ ...current, [key]: '' }))
+			change(text)
+		},
+	})
 	const [message, setMessage] = useState<string | null>(null)
 	const [isBusy, setIsBusy] = useState(false)
 
@@ -113,6 +131,7 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 
 	const changeMode = (next: Mode) => {
 		setMode(next)
+		setErrors({})
 		setError(null)
 		setMessage(null)
 		setCode('')
@@ -135,12 +154,19 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 	const run = async (action: () => Promise<void>) => {
 		if (isBusy) return
 		setIsBusy(true)
+		setErrors({})
 		setError(null)
 		setMessage(null)
 		try {
 			await action()
 		} catch (err) {
-			setError(errorMessage(err))
+			const keys = {
+				register: ['name', 'email', 'password'], login: ['email', 'password'],
+				reset: ['token', 'password'], forgot: ['email'], verify: ['code'], '2fa': ['code'],
+			}
+			const messages = fieldMessages(err, keys[mode])
+			if (Object.keys(messages).length) showErrors(messages)
+			else setError(storageMessage(errorMessage(err), tr))
 		} finally {
 			setIsBusy(false)
 		}
@@ -151,13 +177,19 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 
 	const handleSubmit = () => run(async () => {
 		const address = email.trim().toLowerCase()
-		if (['login', 'register', 'forgot'].includes(mode)) {
-			if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
-				throw new Error(tr('Enter a valid email address', 'أدخل بريدًا إلكترونيًا صحيحًا'))
-			}
+		const invalid: Record<string, string> = {}
+		if (['login', 'register', 'forgot'].includes(mode) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+			invalid.email = tr('Enter a valid email address', 'أدخل بريدًا إلكترونيًا صحيحًا')
 		}
+		if (mode === 'login' && !password) invalid.password = tr('Enter your password', 'أدخل كلمة المرور')
 		if (['register', 'reset'].includes(mode) && password.length < 8) {
-			throw new Error(tr('Password must contain at least 8 characters', 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل'))
+			invalid.password = tr('Password must contain at least 8 characters', 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل')
+		}
+		if (mode === 'reset' && !resetToken.trim()) invalid.token = tr('Enter the reset link or token', 'أدخل رابط أو رمز إعادة التعيين')
+		if ((mode === 'verify' || mode === '2fa') && !code.trim()) invalid.code = tr('Enter the verification code', 'أدخل رمز التحقق')
+		if (Object.keys(invalid).length) {
+			showErrors(invalid)
+			return
 		}
 		if (mode === 'login') {
 			await handleResult(await post('/auth/login', { email: address, password }))
@@ -210,16 +242,25 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 
 	return (
 		<Screen>
-			<View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-				<Image source={require('../../assets/icon.png')} style={{ width: 44, height: 44, borderRadius: 14 }} />
-				<AppText variant="heading" style={{ flex: 1 }}>{tr('Masareefi', 'مصاريفي')}</AppText>
-				<Button label={locale === 'ar' ? 'English' : 'العربية'} variant="secondary"
-					onPress={() => setLocale(locale === 'ar' ? 'en' : 'ar')} />
-			</View>
-			<View style={{ gap: 4, paddingTop: 12 }}>
-				<AppText variant="title">{mode === 'login' ? tr('Welcome back', 'أهلًا بعودتك') : titles[mode]}</AppText>
-				{isEntry ? <AppText isMuted>{tr('Track spending and manage your wallets in one place.', 'تابع مصروفاتك وأرصدتك من مكان واحد.')}</AppText> : null}
-			</View>
+			<LinearGradient colors={['#0C655B', '#093B40', '#0A2635']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+				style={{ borderRadius: 26, padding: 20, overflow: 'hidden', gap: 16 }}>
+				{[136, 200, 264, 328].map(size => (
+					<View key={size} pointerEvents="none" style={{ position: 'absolute', width: size, height: size,
+						borderRadius: size, bottom: 16 - size / 2, end: -size / 2, borderWidth: 1, borderColor: '#8CEFD53B' }} />
+				))}
+				<View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+					<Image source={require('../../assets/logo.png')} style={{ width: 40, height: 40, borderRadius: 12 }} />
+					<AppText variant="heading" style={{ flex: 1, color: 'white' }}>{tr('Masareefi', 'مصاريفي')}</AppText>
+					<Pressable accessibilityRole="button" onPress={() => setLocale(locale === 'ar' ? 'en' : 'ar')}
+						style={{ backgroundColor: '#ffffff18', borderRadius: 22, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' }}>
+						<AppText style={{ color: 'white', fontFamily: fonts.medium }}>{locale === 'ar' ? 'English' : 'العربية'}</AppText>
+					</Pressable>
+				</View>
+				<View>
+					<AppText variant="title" style={{ color: '#fff' }}>{mode === 'login' ? tr('Welcome back', 'أهلًا بعودتك') : titles[mode]}</AppText>
+					{isEntry && <AppText style={{ color: '#D2EFE8', fontSize: 15 }}>{tr('Your wallets and daily spending, together.', 'محافظك ومصروفاتك اليومية في مكان واحد.')}</AppText>}
+				</View>
+			</LinearGradient>
 			{isSessionExpired ? (
 				<Card>
 					<AppText>
@@ -231,11 +272,7 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 				</Card>
 			) : null}
 			<Card>
-				{isEntry && Platform.OS === 'android' && !hasAndroidGoogleSignIn() ? (
-					<AppText variant="caption" isMuted>
-						{tr('Google sign-in requires an updated Android build. Use email in this version.', 'الدخول بجوجل يحتاج نسخة أندرويد محدّثة. استخدم البريد الإلكتروني في هذه النسخة.')}
-					</AppText>
-				) : isEntry && (Platform.OS === 'android' || (Platform.OS === 'ios' ? GOOGLE_IOS : GOOGLE_WEB)) ? (
+				{isEntry && (Platform.OS !== 'android' || hasAndroidGoogleSignIn()) && (Platform.OS === 'android' || (Platform.OS === 'ios' ? GOOGLE_IOS : GOOGLE_WEB)) ? (
 					<>
 						{Platform.OS === 'android' ? (
 							<Pressable accessibilityRole="button" disabled={isBusy} onPress={signInAndroid}
@@ -262,14 +299,15 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 					</>
 				) : null}
 				{mode === 'register' ? (
-					<Field label={tr('Name', 'الاسم')} value={name} onChangeText={setName} autoComplete="name" />
+					<Field label={tr('Name', 'الاسم')} value={name} {...bind('name', setName)} autoComplete="name" />
 				) : null}
 				{['login', 'register', 'forgot'].includes(mode) ? (
 					<Field
 						label={tr('Email', 'البريد الإلكتروني')}
 						value={email}
-						onChangeText={setEmail}
+						{...bind('email', setEmail)}
 						keyboardType="email-address"
+						placeholder="name@example.com"
 						autoCapitalize="none"
 						autoComplete="email"
 						isLtr
@@ -279,7 +317,7 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 					<Field
 						label={tr('Reset link or token', 'رابط أو رمز إعادة التعيين')}
 						value={resetToken}
-						onChangeText={setResetToken}
+						{...bind('token', setResetToken)}
 						autoCapitalize="none"
 						isLtr
 					/>
@@ -288,9 +326,11 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 					<Field
 						label={mode === 'reset' ? tr('New password', 'كلمة المرور الجديدة') : tr('Password', 'كلمة المرور')}
 						value={password}
-						onChangeText={setPassword}
+						{...bind('password', setPassword)}
 						secureTextEntry
 						autoCapitalize="none"
+						onSubmitEditing={handleSubmit}
+						returnKeyType="done"
 						autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
 						isLtr
 					/>
@@ -299,7 +339,7 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 					<Field
 						label={tr('Verification code', 'رمز التحقق')}
 						value={code}
-						onChangeText={setCode}
+						{...bind('code', setCode)}
 						keyboardType="number-pad"
 						autoComplete="one-time-code"
 						isLtr
@@ -339,10 +379,19 @@ export function AuthScreen ({ initialResetToken, onResetDone }: AuthScreenProps)
 					onPress={() => void run(logout)}
 				/>
 			) : null}
-			<Row>
+			{isEntry && Platform.OS === 'android' && !hasAndroidGoogleSignIn() ? (
+					<AppText variant="caption" isMuted>
+						{storageMode(isExpoGo(), __DEV__, env.apiUrl) === 'memory'
+							? tr('Expo Go uses temporary storage. Sync changes before closing the app.', 'التخزين في Expo Go مؤقت. تأكّد من المزامنة قبل إغلاق التطبيق.')
+							: storageMode(isExpoGo(), __DEV__, env.apiUrl) === 'staging'
+							? tr('Expo Go preview · Local data is not encrypted. Use a test account only.', 'معاينة Expo Go · التخزين المحلي غير مشفّر. استخدم حسابًا تجريبيًا فقط.')
+							: tr('Google sign-in requires an updated Android build. Use email in this version.', 'الدخول بجوجل يحتاج نسخة أندرويد محدّثة. استخدم البريد الإلكتروني في هذه النسخة.')}
+					</AppText>
+				) : null}
+			<View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16 }}>
 				<Button label={tr('Privacy', 'الخصوصية')} variant="ghost" onPress={() => void Linking.openURL(`${env.webUrl}/${locale}/privacy`)} />
 				<Button label={tr('Terms', 'الشروط')} variant="ghost" onPress={() => void Linking.openURL(`${env.webUrl}/${locale}/terms`)} />
-			</Row>
+			</View>
 		</Screen>
 	)
 }

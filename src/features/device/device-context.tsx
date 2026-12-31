@@ -73,6 +73,7 @@ export function DeviceProvider ({ children }: { children: ReactNode }) {
 	const [password, setPassword] = useState('')
 	const [challenge, setChallenge] = useState<string | null>(null)
 	const [code, setCode] = useState('')
+	const [invalid, setInvalid] = useState<{ message: string }>()
 	const [error, setError] = useState<string | null>(null)
 	const [isBusy, setIsBusy] = useState(false)
 	const prefsRef = useRef(preferences)
@@ -345,9 +346,14 @@ export function DeviceProvider ({ children }: { children: ReactNode }) {
 	}
 
 	const handlePassword = async () => {
-		if (!app.user || (!password && !challenge)) return
-		setIsBusy(true)
+		if (!app.user) return
 		setError(null)
+		if (challenge ? !code.trim() : !password) {
+			setInvalid({ message: challenge ? tr('Enter the verification code', 'أدخل رمز التحقق') : tr('Enter your password', 'أدخل كلمة المرور') })
+			return
+		}
+		setInvalid(undefined)
+		setIsBusy(true)
 		try {
 			const result = challenge
 				? await api('/auth/2fa/verify', {
@@ -392,7 +398,8 @@ export function DeviceProvider ({ children }: { children: ReactNode }) {
 					<Field
 						label={tr('Verification code', 'رمز التحقق')}
 						value={code}
-						onChangeText={setCode}
+						focusRequest={invalid} error={invalid?.message}
+						onChangeText={value => { setInvalid(undefined); setCode(value) }}
 						keyboardType="number-pad"
 						isLtr
 					/>
@@ -400,7 +407,8 @@ export function DeviceProvider ({ children }: { children: ReactNode }) {
 					<Field
 						label={tr('Account password', 'كلمة مرور الحساب')}
 						value={password}
-						onChangeText={setPassword}
+						focusRequest={invalid} error={invalid?.message}
+						onChangeText={value => { setInvalid(undefined); setPassword(value) }}
 						secureTextEntry
 						isLtr
 					/>

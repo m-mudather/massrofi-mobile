@@ -1,5 +1,5 @@
 import { Component, useEffect, useState, type ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, View } from 'react-native'
 import { useFonts } from 'expo-font'
 import {
 	IBMPlexSansArabic_400Regular,
@@ -106,6 +106,7 @@ function Root () {
 	return (
 		<PaperProvider theme={theme.paperTheme}>
 			<View
+				{...(Platform.OS === 'web' ? { dir: direction } : {})}
 				style={[
 					styles.root,
 					{ direction, backgroundColor: theme.colors.background },

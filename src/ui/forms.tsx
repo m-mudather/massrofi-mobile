@@ -1,5 +1,12 @@
+import { useValidationFocus, ValidationGroup } from './validation-focus'
+import { fieldMessages, firstInvalid } from '../lib/field-errors'
+import { EntryDate, QuickCategories } from './entry-controls'
+import { labelFor } from '../lib/finance'
+import { WalletBadge, WalletAppearance } from './wallet-appearance'
+import { fonts } from './theme'
+import { numberEntry, dateEntry } from '../lib/number-entry'
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import {
 	Alert,
 	Platform,
@@ -26,6 +33,9 @@ import {
 import { useAppTheme } from './theme-context'
 
 export interface Option {
+	badge?: { icon: string; color: string }
+	depth?: number
+	type?: string
 	value: string
 	label: string
 }
@@ -48,8 +58,15 @@ export interface FormField {
 	options?: Option[]
 	allowZero?: boolean
 	allowNegative?: boolean
+	integer?: boolean
+	segmented?: boolean
+	omitWhenEmpty?: boolean
+	quick?: Option[]
+	quickDate?: boolean
+	detail?: boolean
 	json?: boolean
 	hint?: string
+	error?: string
 	hidden?: (values: Record<string, any>) => boolean
 }
 
@@ -115,6 +132,8 @@ export function Row ({ children }: { children: React.ReactNode }) {
 }
 
 interface SelectProps {
+	focusRequest?: object
+	quick?: Option[]
 	label: string
 	value: string
 	options: Option[]
@@ -126,6 +145,8 @@ interface SelectProps {
 
 /** Lets the user choose one option from an accessible dialog. */
 export function Select ({
+	focusRequest,
+	quick,
 	label,
 	value,
 	options,
@@ -134,20 +155,25 @@ export function Select ({
 	error,
 	emptyLabel,
 }: SelectProps) {
+	const trigger = useRef<React.ComponentRef<typeof View>>(null)
+	const anchor = useValidationFocus(error ? focusRequest : undefined, trigger)
 	const [isOpen, setIsOpen] = useState(false)
 	const [search, setSearch] = useState('')
 	const { colors } = useAppTheme()
 	const tr = useText()
-	const renderOption = (id: string, title: string) => {
+	const { locale } = useI18n()
+	const showGroups = new Set(options.map(o => o.type)).size > 1
+	const renderOption = (id: string, title: string, option?: Option) => {
 		const active = value === id
 		return (
 			<Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: active }}
 				onPress={() => choose(id)}
 				style={({ pressed }) => ({
 					flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 50,
-					paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12,
+					paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, marginStart: Math.min(2, option?.depth || 0) * 12,
 					backgroundColor: active || pressed ? colors.primarySoft : 'transparent',
 				})}>
+				{option?.badge && <WalletBadge {...option.badge} />}
 				<AppText style={{ flex: 1, color: active ? colors.primaryInk : colors.text }}>{title}</AppText>
 				<Ionicons name={active ? 'checkmark-circle' : 'ellipse-outline'} size={21} color={active ? colors.primary : colors.muted} />
 			</Pressable>
@@ -163,9 +189,11 @@ export function Select ({
 		setSearch('')
 	}
 	return (
-		<View style={{ gap: 6 }}>
+		<View ref={anchor} collapsable={false} style={{ gap: 6 }}>
 			<AppText style={{ fontSize: 15 }}>{label}</AppText>
-			<Pressable
+			{quick?.length ? (
+				<QuickCategories trigger={trigger} value={value} options={quick} onChange={choose} open={() => setIsOpen(true)} />
+			) : (<Pressable ref={trigger} focusable
 				accessibilityRole="button"
 				accessibilityLabel={`${label}: ${selected?.label || emptyLabel || tr('None', 'لا يوجد')}`}
 				onPress={() => setIsOpen(true)}
@@ -179,17 +207,25 @@ export function Select ({
 					flexDirection: 'row', alignItems: 'center', gap: 10,
 				}}
 			>
+				{selected?.badge && <WalletBadge {...selected.badge} />}
 				<AppText style={{ flex: 1 }} isMuted={!selected}>{selected?.label || emptyLabel || tr('Select…', 'اختر…')}</AppText>
 				<Ionicons name="chevron-down" size={19} color={colors.muted} />
-			</Pressable>
-			{error ? <AppText variant="caption" style={{ color: colors.danger }}>{error}</AppText> : null}
+			</Pressable>)}
+			{error ? <AppText accessibilityRole="alert" variant="caption" style={{ color: colors.danger }}>{error}</AppText> : null}
 			<Dialog isVisible={isOpen} title={label} onClose={() => setIsOpen(false)}>
 				{options.length > 7 ? (
 					<Field label={tr('Search', 'بحث')} value={search} onChangeText={setSearch} />
 				) : null}
 				<ScrollView style={{ maxHeight: 360 }} keyboardShouldPersistTaps="handled">
 					{!required ? renderOption('', emptyLabel || tr('None', 'لا يوجد')) : null}
-					{filtered.map(option => renderOption(option.value, option.label))}
+					{filtered.map((option, index) => (
+						<Fragment key={option.value}>
+							{showGroups && option.type && filtered[index - 1]?.type !== option.type && (
+								<AppText variant="caption" isMuted style={{ paddingVertical: 8 }}>{labelFor(option.type, locale)}</AppText>
+							)}
+							{renderOption(option.value, option.label, option)}
+						</Fragment>
+					))}
 					{search && !filtered.length ? (
 						<AppText isMuted>{tr('No matches', 'لا توجد نتائج مطابقة')}</AppText>
 					) : null}
@@ -199,7 +235,27 @@ export function Select ({
 	)
 }
 
+function mergeFormPatch (
+	current: Record<string, any>,
+	patch: Record<string, any>,
+	rules?: Record<string, string[]>,
+) {
+	const next = { ...current }
+	for (const [key, clearOnChange] of Object.entries(rules || {})) {
+		if (key in patch && current[key] !== patch[key]) {
+			for (const child of clearOnChange) next[child] = ''
+		}
+	}
+	// Receipt scans and suggestions can supply valid replacements in one patch.
+	for (const [key, value] of Object.entries(patch)) next[key] = value ?? ''
+	return next
+}
+
 interface FormProps {
+	afterActions?: React.ReactNode
+	appearance?: 'Account' | 'BankAccount'
+	categoryAppearance?: (values: Record<string, any>) => { icon: string; color: string; type: string; hasParent: boolean; name: string }
+	clearOnChange?: Record<string, string[]>
 	fields: FormField[]
 	initial?: Record<string, any>
 	onSubmit: (
@@ -218,6 +274,10 @@ interface FormProps {
 
 /** Renders and validates a form while preserving input after submission errors. */
 export function Form ({
+	afterActions,
+	appearance,
+	categoryAppearance,
+	clearOnChange,
 	fields,
 	initial = {},
 	onSubmit,
@@ -242,40 +302,69 @@ export function Form ({
 		}
 		return result
 	})
+	const [focus, setFocus] = useState<{ key: string }>()
 	const [errors, setErrors] = useState<Record<string, string>>({})
 	const [error, setError] = useState<string | null>(null)
 	const [isSaving, setIsSaving] = useState(false)
 	const savingRef = useRef(false)
+	const [expanded, setExpanded] = useState(false)
+	const code = typeof currency === 'function' ? currency(values) : currency
+	const details = fields.filter(field => field.detail && !field.hidden?.(values))
+	const hasDetails = details.some(field => Boolean(values[field.key]))
 
+	// Only reset dependent selections when their controlling value changes.
 	useEffect(() => {
 		if (externalValues) {
-			setValues((current) => {
+			setErrors(current => {
 				const next = { ...current }
-				for (const [key, value] of Object.entries(externalValues)) {
-					next[key] = value === null || value === undefined ? '' : value
+				for (const key of Object.keys(externalValues)) {
+					delete next[key]
+					for (const child of clearOnChange?.[key] || []) delete next[child]
 				}
 				return next
 			})
+			setValues((current) => {
+				return mergeFormPatch(current, externalValues, clearOnChange)
+			})
 		}
-	}, [externalValues])
+	}, [externalValues, clearOnChange])
+
+	// Notify the parent after commit, never inside a replayable state updater.
+	const lastReported = useRef(values)
+	useEffect(() => {
+		if (lastReported.current === values) return
+		lastReported.current = values
+		onValuesChange?.(values)
+	}, [values, onValuesChange])
 
 	const setValue = (key: string, value: any) => {
-		setValues((current) => {
-			const next = { ...current, [key]: value }
-			onValuesChange?.(next)
+		if (errors[key] || clearOnChange?.[key]?.length) setErrors(current => {
+			const next = { ...current }
+			delete next[key]
+			for (const child of clearOnChange?.[key] || []) delete next[child]
 			return next
 		})
+		setValues((current) => mergeFormPatch(current, { [key]: value }, clearOnChange))
+	}
+
+	const showErrors = (messages: Record<string, string>) => {
+		const order = [...fields.filter(field => !field.detail), ...details]
+		const visible = order.filter(field => !field.hidden?.(values)).map(field => field.key)
+		const first = firstInvalid(visible, messages)
+		setFocus(first?.key === 'color' && (appearance || categoryAppearance) ? { key: 'icon' } : first)
+		if (details.some(field => messages[field.key])) setExpanded(true)
+		setErrors(messages)
 	}
 
 	const handleSubmit = async (isSecondary = false) => {
 		if (savingRef.current) return
+		setError(null)
 		const output: Record<string, any> = {}
 		const nextErrors: Record<string, string> = {}
-		const code = typeof currency === 'function' ? currency(values) : currency
 		for (const field of fields) {
 			if (field.hidden?.(values)) continue
 			const raw = values[field.key]
-			const empty = raw === '' || raw === null || raw === undefined
+			const empty = (Array.isArray(raw) && !raw.length) || raw === '' || raw === null || raw === undefined
 			if (field.required && (empty || (typeof raw === 'string' && !raw.trim()))) {
 				nextErrors[field.key] = tr('This field is required', 'هذا الحقل مطلوب')
 				continue
@@ -300,7 +389,7 @@ export function Form ({
 				}
 			} else if (field.type === 'number') {
 				const number = Number(normalizeNumber(String(raw)))
-				if (!Number.isFinite(number)) {
+				if (!Number.isFinite(number) || (field.integer && !Number.isInteger(number))) {
 					nextErrors[field.key] = tr('Enter a valid number', 'أدخل رقمًا صحيحًا')
 				} else output[field.key] = number
 			} else if (field.type === 'date') {
@@ -322,7 +411,7 @@ export function Form ({
 				output[field.key] = field.type === 'password' ? String(raw) : String(raw).trim()
 			}
 		}
-		setErrors(nextErrors)
+		showErrors(nextErrors)
 		if (Object.keys(nextErrors).length) return
 		const changed: Record<string, any> = {}
 		for (const [key, value] of Object.entries(output)) {
@@ -340,7 +429,6 @@ export function Form ({
 		}
 		savingRef.current = true
 		setIsSaving(true)
-		setError(null)
 		try {
 			await onSubmit(output, changed, isSecondary)
 			if (isSecondary) {
@@ -354,93 +442,170 @@ export function Form ({
 				})
 			}
 		} catch (err) {
-			setError(errorMessage(err))
+			const messages = fieldMessages(err, fields.filter(field => !field.hidden?.(values)).map(field => field.key))
+			if (Object.keys(messages).length) {
+				showErrors(messages)
+			} else setError(errorMessage(err))
 		} finally {
 			savingRef.current = false
 			setIsSaving(false)
 		}
 	}
 
-	return (
-		<View style={{ gap: 14 }}>
-			{fields.map((field) => {
-				if (field.hidden?.(values)) return null
-				const label = field.required ? `${field.label} *` : field.label
-				if (field.type === 'select') {
-					return (
-						<Select
-							key={field.key}
-							label={label}
-							value={String(values[field.key] ?? '')}
-							options={field.options || []}
-							required={field.required}
-							error={errors[field.key]}
-							onChange={(value) => setValue(field.key, value)}
-						/>
-					)
-				}
-				if (field.type === 'multi') {
-					const selected: string[] = values[field.key] || []
-					return (
-						<View key={field.key} style={{ gap: 6 }}>
-							<AppText>{label}</AppText>
-							<Row>
-								{(field.options || []).map((option) => {
-									const isSelected = selected.includes(option.value)
-									return (
-										<Button
-											key={option.value}
-											label={option.label}
-											variant={isSelected ? 'secondary' : 'ghost'}
-											isSelected={isSelected}
-											onPress={() => setValue(
-												field.key,
-												isSelected
-													? selected.filter((v) => v !== option.value)
-													: [...selected, option.value],
-											)}
-										/>
-									)
-								})}
-							</Row>
-						</View>
-					)
-				}
-				if (field.type === 'boolean') {
-					return (
-						<View key={field.key} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-							<AppText style={{ flex: 1 }}>{label}</AppText>
-							<Switch
-								accessibilityLabel={label}
-								value={Boolean(values[field.key])}
-								onValueChange={(value) => setValue(field.key, value)}
-							/>
-						</View>
-					)
-				}
-				return (
-					<Field
-						key={field.key}
-						label={label}
-						value={String(values[field.key] ?? '')}
-						onChangeText={(value) => setValue(field.key, value)}
-						error={errors[field.key]}
-						hint={field.hint}
-						multiline={field.type === 'multiline'}
-						secureTextEntry={field.type === 'password'}
-						isLtr={['money', 'number', 'date', 'email', 'password'].includes(field.type || '')}
-						keyboardType={
-							field.type === 'money' || field.type === 'number'
-								? 'numbers-and-punctuation'
-								: field.type === 'email'
-									? 'email-address'
-									: 'default'
-						}
-						autoCapitalize={field.type === 'email' || field.type === 'password' ? 'none' : 'sentences'}
-						placeholder={field.type === 'date' ? 'YYYY-MM-DD' : undefined}
+	const renderField = (field: FormField) => {
+		const control = renderControl(field)
+		const appearanceField = (appearance || categoryAppearance) && field.key === 'icon'
+		const message = appearanceField ? errors.icon || errors.color : errors[field.key]
+		if (!control || !message || !(appearanceField || field.segmented || field.type === 'multi' || field.type === 'boolean')) return control
+		return (
+			<ValidationGroup key={field.key} request={focus?.key === field.key ? focus : undefined}>
+				{control}
+				<AppText accessibilityRole="alert" variant="caption" style={{ color: colors.danger }}>{message}</AppText>
+			</ValidationGroup>
+		)
+	}
+	const renderControl = (field: FormField) => {
+		if ((appearance || categoryAppearance) && field.key === 'color') return null
+		if (categoryAppearance && field.key === 'icon') {
+			const preview = categoryAppearance(values)
+			return (
+				<WalletAppearance key={preview.type} name={preview.name} categoryType={preview.type}
+					icon={preview.icon} color={preview.color}
+					onIcon={icon => setValue('icon', icon)} onColor={color => setValue('color', color)}
+					onInherit={preview.hasParent ? () => setValues(current => ({ ...current, icon: '', color: '' })) : undefined} />
+			)
+		}
+		if (appearance && field.key === 'icon') {
+			return (
+				<WalletAppearance key={field.key} name={values.name || ''} currency={code}
+					bank={appearance === 'BankAccount'} icon={values.icon} color={values.color}
+					onIcon={icon => setValue('icon', icon)} onColor={color => setValue('color', color)} />
+			)
+		}
+		if (field.hidden?.(values) || (field.omitWhenEmpty && !errors[field.key] && !field.options?.length && !values[field.key])) return null
+		const focusRequest = focus?.key === field.key ? focus : undefined
+		const label = field.required ? `${field.label} *` : field.label
+		if (field.segmented && field.options) {
+			return (
+				<View key={field.key} accessibilityRole="radiogroup" accessibilityLabel={field.label}
+					style={{ flexDirection: 'row', flexWrap: 'wrap', backgroundColor: colors.surface, borderRadius: 18, padding: 4, gap: 4 }}>
+					{field.options.map(option => {
+						const active = values[field.key] === option.value
+						return (
+							<Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ checked: active }}
+								onPress={() => setValue(field.key, option.value)}
+								style={{ flex: 1, minWidth: 68, minHeight: 48, justifyContent: 'center', borderRadius: 14,
+									backgroundColor: active ? colors.primarySoft : 'transparent' }}>
+								<AppText isCentered variant="caption" style={{ color: active ? colors.primaryInk : colors.muted, fontFamily: fonts.semibold }}>
+									{option.label}
+								</AppText>
+							</Pressable>
+						)
+					})}
+				</View>
+			)
+		}
+		if (field.quickDate) {
+			return <EntryDate focusRequest={focusRequest} key={field.key} label={label} value={values[field.key]} error={errors[field.key]}
+				onChange={value => setValue(field.key, value)} />
+		}
+		if (field.type === 'select') {
+			return (
+				<Select
+					focusRequest={focusRequest}
+					quick={field.quick}
+					key={field.key}
+					label={label}
+					value={String(values[field.key] ?? '')}
+					options={field.key === 'parentId' && categoryAppearance
+						? field.options?.filter(o => o.type === values.type) || []
+						: field.options || []}
+					required={field.required}
+					error={errors[field.key]}
+					onChange={(value) => setValue(field.key, value)}
+				/>
+			)
+		}
+		if (field.type === 'multi') {
+			const selected: string[] = values[field.key] || []
+			return (
+				<View key={field.key} style={{ gap: 6 }}>
+					<AppText>{label}</AppText>
+					<Row>
+						{(field.options || []).map((option) => {
+							const isSelected = selected.includes(option.value)
+							return (
+								<Button
+									key={option.value}
+									label={option.label}
+									variant={isSelected ? 'secondary' : 'ghost'}
+									isSelected={isSelected}
+									onPress={() => setValue(
+										field.key,
+										isSelected
+											? selected.filter((v) => v !== option.value)
+											: [...selected, option.value],
+									)}
+								/>
+							)
+						})}
+					</Row>
+				</View>
+			)
+		}
+		if (field.type === 'boolean') {
+			return (
+				<View key={field.key} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+					<AppText style={{ flex: 1 }}>{label}</AppText>
+					<Switch
+						accessibilityLabel={label}
+						value={Boolean(values[field.key])}
+						onValueChange={(value) => setValue(field.key, value)}
 					/>
-				)
-			})}
+				</View>
+			)
+		}
+		return (
+			<Field
+				focusRequest={focusRequest}
+				key={field.key}
+				label={label}
+				value={String(values[field.key] ?? '')}
+				onChangeText={(value) => setValue(field.key, field.type === 'date' ? dateEntry(value) : value)}
+				currencyCode={field.type === 'money' ? code : undefined}
+				allowNegative={field.allowNegative}
+				leadingIcon={field.type === 'date' ? 'calendar-outline' : undefined}
+				error={errors[field.key] || field.error}
+				hint={field.hint}
+				multiline={field.type === 'multiline'}
+				secureTextEntry={field.type === 'password'}
+				isLtr={['money', 'number', 'date', 'email', 'password'].includes(field.type || '')}
+				{...(field.type === 'money' || field.type === 'number' || field.type === 'date'
+					? numberEntry(field.type, code, field.integer)
+					: { keyboardType: field.type === 'email' ? 'email-address' as const : 'default' as const })}
+				autoCapitalize={field.type === 'email' || field.type === 'password' ? 'none' : 'sentences'}
+				placeholder={field.type === 'date' ? 'YYYY-MM-DD' : field.type === 'money' ? '0' : undefined}
+			/>
+		)
+	}
+
+	return (
+		<View style={{ gap: 15 }}>
+			{fields.filter(field => !field.detail).map(renderField)}
+			{details.length > 0 && (
+				<View style={{ gap: 12 }}>
+					<Pressable onPress={() => setExpanded(!expanded)} accessibilityRole="button"
+						accessibilityState={{ expanded }}
+						style={{ flexDirection: 'row', minHeight: 46, gap: 8, alignItems: 'center' }}>
+						<Ionicons name="options-outline" size={20} color={colors.primary} />
+						<AppText style={{ flex: 1, color: colors.primaryInk }}>
+							{hasDetails ? tr('Review extra details', 'مراجعة التفاصيل الإضافية') : tr('More details', 'تفاصيل إضافية')}
+						</AppText>
+						<Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />
+					</Pressable>
+					{expanded && details.map(renderField)}
+				</View>
+			)}
 			{children}
 			{error ? (
 				<AppText accessibilityRole="alert" style={{ color: colors.danger }}>{error}</AppText>
@@ -458,6 +623,7 @@ export function Form ({
 					isDisabled={isSaving}
 				/>
 			) : null}
+			{afterActions}
 			{onCancel ? (
 				<Button label={tr('Cancel', 'إلغاء')} variant="ghost" onPress={onCancel} />
 			) : null}

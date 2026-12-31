@@ -1,3 +1,5 @@
+import { LaunchScreen } from '../ui/launch-screen'
+import { storageMessage } from '../sync/storage-mode'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { useI18n } from '../i18n/i18n-context'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -10,7 +12,7 @@ import { TransactionUndo } from '../features/transaction-undo'
 import { useDevice } from '../features/device/device-context'
 import { useText } from '../i18n/use-text'
 import { parseDeepLink, type DeepLink } from '../lib/deep-links'
-import { AppText, Loading, Screen, StateMessage } from '../ui/primitives'
+import { AppText, Screen, StateMessage } from '../ui/primitives'
 import { useAppTheme } from '../ui/theme-context'
 import { AuthScreen } from './auth-screen'
 import { DashboardScreen } from './dashboard-screen'
@@ -29,6 +31,11 @@ import { AssistantScreen } from './assistant-screen'
 
 /** Routes authenticated users and preserves links received before sign-in. */
 export function RootNavigator () {
+	const { isReady } = useApp()
+	return <LaunchScreen ready={isReady}><Routes /></LaunchScreen>
+}
+
+function Routes () {
 	const app = useApp()
 	const device = useDevice()
 	const tr = useText()
@@ -142,13 +149,13 @@ export function RootNavigator () {
 		return () => subscription.remove()
 	}, [app, device.isLocked])
 
-	if (!app.isReady) return <Loading />
+	if (!app.isReady) return null
 	if (app.startupError) {
 		return (
 			<Screen>
 				<StateMessage
 					title={tr('Could not open local data', 'تعذر فتح البيانات المحلية')}
-					description={app.startupError}
+					description={storageMessage(app.startupError, tr)}
 				/>
 			</Screen>
 		)

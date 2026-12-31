@@ -3,25 +3,25 @@
 // Other browser builds keep credentials in memory only.
 const values = new Map<string, string>()
 
-function useTabStorage (): boolean {
+function canUseTabStorage (): boolean {
 	return typeof __DEV__ !== 'undefined' && __DEV__ &&
 		typeof sessionStorage !== 'undefined'
 }
 
 /** Reads a browser verification credential. */
 export async function secureGet (key: string): Promise<string | null> {
-	if (useTabStorage()) return sessionStorage.getItem(key)
+	if (canUseTabStorage()) return sessionStorage.getItem(key)
 	return values.get(key) ?? null
 }
 
 /** Saves a browser verification credential. */
 export async function secureSet (key: string, value: string): Promise<void> {
-	if (useTabStorage()) sessionStorage.setItem(key, value)
+	if (canUseTabStorage()) sessionStorage.setItem(key, value)
 	else values.set(key, value)
 }
 
 /** Removes a browser verification credential. */
 export async function secureDelete (key: string): Promise<void> {
-	if (useTabStorage()) sessionStorage.removeItem(key)
+	if (canUseTabStorage()) sessionStorage.removeItem(key)
 	values.delete(key)
 }

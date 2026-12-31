@@ -155,6 +155,8 @@ test('offline expense persists across restart and reaches the web once', async (
 	wallet = await phone.mutate('Account', 'create', null, {
 		name: 'Main',
 		currency: 'SAR',
+		icon: 'home',
+		color: '#2563CB',
 	})
 	bank = await phone.mutate('BankAccount', 'create', null, {
 		accountId: wallet,
@@ -186,6 +188,19 @@ test('offline expense persists across restart and reaches the web once', async (
 	assert.equal(await webBalance(), 100)
 	await synced(second)
 	assert.equal(await balance(second), 100)
+})
+
+test('wallet appearance survives creation and offline edits on another device', async () => {
+	const readStyle = async (device: SyncStore) => {
+		const item = (await device.read()).records.Account.find(record => record.id === wallet)
+		return [item?.icon, item?.color]
+	}
+	assert.deepEqual(await readStyle(second), ['home', '#2563CB'])
+	await phone.mutate('Account', 'update', wallet, { icon: 'airplane', color: '#773FC0' })
+	assert.deepEqual(await readStyle(phone), ['airplane', '#773FC0'])
+	await synced(phone)
+	await synced(second)
+	assert.deepEqual(await readStyle(second), ['airplane', '#773FC0'])
 })
 
 test('independent edits merge and same-field conflicts persist until resolved', async () => {
@@ -223,6 +238,27 @@ test('independent edits merge and same-field conflicts persist until resolved', 
 	assert.equal(tx.amount, 150)
 })
 
+test('income and expense edits move the net amount once, including offline account changes', async () => {
+	const start = await webBalance(bank)
+	const other = await webBalance(bank2)
+	const id = await phone.mutate('Transaction', 'create', null, { ...expense(42.75), type: 'INCOME' })
+	await synced(phone)
+	assert.equal(await webBalance(bank), start + 42.75)
+	await phone.mutate('Transaction', 'update', id, { amount: 32.25, bankAccountId: bank2 })
+	assert.equal(await balance(phone), start)
+	assert.equal(await balance(phone, bank2), other + 32.25)
+	await synced(phone)
+	assert.equal(await webBalance(bank), start)
+	assert.equal(await webBalance(bank2), other + 32.25)
+	await phone.mutate('Transaction', 'update', id, { type: 'EXPENSE', amount: 5.5, bankAccountId: bank })
+	await synced(phone)
+	assert.equal(await webBalance(bank), start - 5.5)
+	assert.equal(await webBalance(bank2), other)
+	await phone.mutate('Transaction', 'delete', id)
+	await synced(phone)
+	assert.equal(await webBalance(bank), start)
+})
+
 test('transfer retry after a lost response applies both legs once', async () => {
 	const before1 = await webBalance(bank)
 	const id = await phone.mutate('Transfer', 'create', null, {
@@ -250,7 +286,21 @@ test('transfer retry after a lost response applies both legs once', async () => 
 	await phone.mutate('Transfer', 'update', id, { amount: 20 })
 	await synced(phone)
 	assert.equal(await webBalance(bank2), 20)
+	const deposit = await phone.mutate('Transaction', 'create', null, {
+		...expense(30), bankAccountId: bank2, type: 'INCOME',
+	})
+	await synced(phone)
+	await phone.mutate('Transfer', 'update', id, {
+		fromBankAccountId: bank2, toBankAccountId: bank, amount: 7.25,
+	})
+	assert.equal(await balance(phone), before1 + 7.25)
+	assert.equal(await balance(phone, bank2), 22.75)
+	const reversed = await synced(phone)
+	assert.equal(reversed.records.Transaction.filter(t => t.transferGroupId === id).length, 2)
+	assert.equal(await webBalance(bank), before1 + 7.25)
+	assert.equal(await webBalance(bank2), 22.75)
 	await phone.mutate('Transfer', 'delete', id)
+	await phone.mutate('Transaction', 'delete', deposit)
 	await synced(phone)
 	assert.equal(await webBalance(bank2), 0)
 	assert.equal(await webBalance(bank), before1)
@@ -270,6 +320,28 @@ test('editing a remotely deleted transaction creates a conflict', async () => {
 	assert.equal(view.records.Transaction.some((t) => t.id === expenseId), false)
 	assert.equal(await webBalance(), 100)
 	assert.equal(await balance(phone), 100)
+})
+
+test('category and child appearance sync and can revert to inheritance', async () => {
+	const parentId = await phone.mutate('Category', 'create', null, {
+		nameAr: 'رحلات', nameEn: 'Trips', type: 'EXPENSE', icon: 'airplane', color: '#2563CB',
+	})
+	const child = await phone.mutate('Category', 'create', null, {
+		nameAr: 'تنقّل', nameEn: 'Transport', type: 'EXPENSE', parentId, icon: 'car',
+	})
+	const item = await phone.mutate('CategoryItem', 'create', null, {
+		nameAr: 'قطار', nameEn: 'Train', categoryId: child, icon: 'train', color: '#08775D',
+	})
+	await synced(phone)
+	const view = await synced(second)
+	assert.equal(view.records.Category.find(c => c.id === parentId)?.color, '#2563CB')
+	assert.equal(view.records.Category.find(c => c.id === child)?.parentId, parentId)
+	assert.equal(view.records.CategoryItem.find(c => c.id === item)?.icon, 'train')
+	await phone.mutate('CategoryItem', 'update', item, { icon: null, color: null })
+	await synced(phone)
+	const reset = (await synced(second)).records.CategoryItem.find(c => c.id === item)
+	assert.equal(reset?.icon, null)
+	assert.equal(reset?.color, null)
 })
 
 test('all remaining financial entities synchronize', async () => {

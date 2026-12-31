@@ -1,3 +1,5 @@
+import { ValidationGroup } from '../ui/validation-focus'
+import { FieldError } from '../lib/field-errors'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Switch, View } from 'react-native'
 import { api, getSession } from '../api/client'
@@ -131,6 +133,14 @@ export function useAccountActions () {
 	const [isBusy, setIsBusy] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [message, setMessage] = useState<string | null>(null)
+	const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+	const clearField = (key: string) => {
+		if (fieldErrors[key]) setFieldErrors({})
+	}
+	const edit = (key: string, change: (value: string) => void) => (value: string) => {
+		clearField(key)
+		change(value)
+	}
 	const busyRef = useRef(false)
 	const userId = app.user?.id
 
@@ -158,6 +168,7 @@ export function useAccountActions () {
 		requiresOnline = true,
 	): Promise<boolean> => {
 		if (busyRef.current) return false
+		setFieldErrors({})
 		busyRef.current = true
 		setIsBusy(true)
 		setError(null)
@@ -168,7 +179,8 @@ export function useAccountActions () {
 			if (success) setMessage(success)
 			return true
 		} catch (err) {
-			setError(localize(err))
+			if (err instanceof FieldError) setFieldErrors({ [err.field]: err.message })
+			else setError(localize(err))
 			return false
 		} finally {
 			busyRef.current = false
@@ -195,6 +207,7 @@ export function useAccountActions () {
 
 	return {
 		isBusy,
+		fieldErrors, clearField, edit,
 		error,
 		message,
 		setError,
@@ -380,6 +393,7 @@ function SharingContent () {
 	const [role, setRole] = useState('EDITOR')
 	const [isAllWallets, setIsAllWallets] = useState(false)
 	const [isAllBanks, setIsAllBanks] = useState(true)
+	const { colors } = useAppTheme()
 	const [bankIds, setBankIds] = useState<string[]>([])
 
 	const localWallets: Wallet[] = f.records.Account
@@ -459,18 +473,18 @@ function SharingContent () {
 	const handleInvite = () => {
 		void actions.run(async () => {
 			const address = email.trim().toLowerCase()
-			if (!isValidEmail(address)) {
-				throw new Error(tr('Enter a valid email address', 'أدخل بريدًا إلكترونيًا صحيحًا'))
-			}
-			if (address === f.user?.email.toLowerCase()) {
-				throw new Error(tr('You cannot invite yourself', 'لا يمكنك دعوة نفسك'))
-			}
 			const chosen = bankIds.filter((id) => scopeBanks.some((b) => b.id === id))
 			if (!isAllBanks && chosen.length === 0) {
-				throw new Error(tr(
+				throw new FieldError('banks', tr(
 					'Select at least one bank account',
 					'اختر حسابًا بنكيًا واحدًا على الأقل',
 				))
+			}
+			if (!isValidEmail(address)) {
+				throw new FieldError('email', tr('Enter a valid email address', 'أدخل بريدًا إلكترونيًا صحيحًا'))
+			}
+			if (address === f.user?.email.toLowerCase()) {
+				throw new FieldError('email', tr('You cannot invite yourself', 'لا يمكنك دعوة نفسك'))
 			}
 			const pendingBank = f.view.queue.some((q) =>
 				q.mutation.type === 'create' &&
@@ -709,36 +723,46 @@ function SharingContent () {
 									value={isAllBanks}
 									isDisabled={actions.isBusy}
 									onChange={(value) => {
+										actions.clearField('banks')
 										setIsAllBanks(value)
 										if (value) setBankIds([])
 									}}
 								/>
-								{!isAllBanks ? (
-									scopeBanks.length ? (
-										scopeBanks.map((bank) => (
-											<Button
-												key={bank.id}
-												label={bank.label}
-												variant={bankIds.includes(bank.id) ? 'secondary' : 'ghost'}
-												isSelected={bankIds.includes(bank.id)}
-												isDisabled={actions.isBusy}
-												onPress={() => setBankIds((current) =>
-													current.includes(bank.id)
-														? current.filter((id) => id !== bank.id)
-														: [...current, bank.id],
-												)}
-											/>
-										))
-									) : (
-										<AppText isMuted>
-											{tr('No bank accounts', 'لا توجد حسابات بنكية')}
-										</AppText>
-									)
-								) : null}
+								{!isAllBanks && <ValidationGroup request={actions.fieldErrors.banks ? actions.fieldErrors : undefined}>
+									{
+										scopeBanks.length ? (
+											scopeBanks.map((bank) => (
+												<Button
+													key={bank.id}
+													label={bank.label}
+													variant={bankIds.includes(bank.id) ? 'secondary' : 'ghost'}
+													isSelected={bankIds.includes(bank.id)}
+													isDisabled={actions.isBusy}
+													onPress={() => {
+														actions.clearField('banks')
+														setBankIds((current) =>
+															current.includes(bank.id)
+																? current.filter((id) => id !== bank.id)
+																: [...current, bank.id],
+														)
+													}}
+												/>
+											))
+										) : (
+											<AppText isMuted>
+												{tr('No bank accounts', 'لا توجد حسابات بنكية')}
+											</AppText>
+										)
+									}
+									{actions.fieldErrors.banks && <AppText accessibilityRole="alert" variant="caption"
+										style={{ color: colors.danger }}>{actions.fieldErrors.banks}</AppText>}
+								</ValidationGroup>}
 								<Field
 									label={tr('Email', 'البريد الإلكتروني')}
+									focusRequest={actions.fieldErrors}
+									error={actions.fieldErrors['email']}
 									value={email}
-									onChangeText={setEmail}
+									onChangeText={actions.edit('email', setEmail)}
 									keyboardType="email-address"
 									autoCapitalize="none"
 									autoCorrect={false}

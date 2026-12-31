@@ -2,6 +2,7 @@ import * as SQLite from 'expo-sqlite'
 import * as Crypto from 'expo-crypto'
 import { secureDelete, secureGet, secureSet } from '../lib/secure-storage'
 import { env } from '../lib/env'
+import { storageMode, missingCipher } from './storage-mode'
 import { isExpoGo } from '../lib/runtime'
 import { migrateLocalDatabase, SyncStore } from './store'
 import type { SqlDatabase, SqlValue } from './types'
@@ -14,21 +15,17 @@ async function identity (userId: string): Promise<string> {
 	return hash.slice(0, 32)
 }
 
-function databaseName (id: string): string {
-	return isExpoGo()
-		? `masareefi-${id}-go.db`
-		: `masareefi-${id}.db`
-}
-
 /** Opens the local database belonging to one user and server environment. */
 export async function openUserStore (userId: string): Promise<SyncStore> {
 	const id = await identity(userId)
+	const mode = storageMode(isExpoGo(), __DEV__, env.apiUrl)
+	const name = mode === 'memory' ? ':memory:' : mode === 'staging' ? `masareefi-${id}-go.db` : `masareefi-${id}.db`
 	const db = await SQLite.openDatabaseAsync(
-		databaseName(id),
+		name,
 		{ useNewConnection: true },
 	)
 	try {
-		if (!isExpoGo()) {
+		if (mode === 'encrypted') {
 			const keyName = `masareefi.db.${id}`
 			let key = await secureGet(keyName)
 			if (!key) {
@@ -45,11 +42,13 @@ export async function openUserStore (userId: string): Promise<SyncStore> {
 				'PRAGMA cipher_version',
 			)
 			if (!cipher || !Object.values(cipher)[0]) {
-				throw new Error('Encrypted database support is unavailable')
+				throw new Error(missingCipher)
 			}
 			await db.getFirstAsync('SELECT count(*) FROM sqlite_master')
 		}
-		await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;')
+		await db.execAsync(mode === 'memory'
+			? 'PRAGMA temp_store = MEMORY; PRAGMA busy_timeout = 5000;'
+			: 'PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;')
 		const adapter: SqlDatabase = {
 			exec: (sql) => db.execAsync(sql),
 			async run (sql, params: SqlValue[] = []) {

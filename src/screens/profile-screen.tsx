@@ -1,3 +1,4 @@
+import { FieldError } from '../lib/field-errors'
 import { useCallback, useEffect, useState } from 'react'
 import { Image, Linking, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
@@ -237,13 +238,13 @@ function PersonalDetails ({ user, onUser }: ProfileProps) {
 		void actions.run(async () => {
 			const address = email.trim().toLowerCase()
 			if (name.trim().length > 80) {
-				throw new Error(tr(
+				throw new FieldError('name', tr(
 					'Name must be 80 characters or fewer',
 					'يجب ألا يتجاوز الاسم ٨٠ حرفًا',
 				))
 			}
 			if (!isValidEmail(address)) {
-				throw new Error(tr('Enter a valid email address', 'أدخل بريدًا إلكترونيًا صحيحًا'))
+				throw new FieldError('email', tr('Enter a valid email address', 'أدخل بريدًا إلكترونيًا صحيحًا'))
 			}
 			if (
 				image &&
@@ -289,7 +290,7 @@ function PersonalDetails ({ user, onUser }: ProfileProps) {
 			if (!challenge) return
 			const cleaned = codeDigits(code)
 			if (cleaned.length !== 6) {
-				throw new Error(tr(
+				throw new FieldError('code', tr(
 					'Enter the 6-digit verification code',
 					'أدخل رمز التحقق المكوّن من ٦ أرقام',
 				))
@@ -373,16 +374,21 @@ function PersonalDetails ({ user, onUser }: ProfileProps) {
 				</Row>
 				<Field
 					label={tr('Name', 'الاسم')}
+					focusRequest={actions.fieldErrors}
+					error={actions.fieldErrors['name']}
 					value={name}
 					maxLength={80}
 					editable={!actions.isBusy}
 					onChangeText={(value) => {
+						actions.clearField('name')
 						setIsDirty(true)
 						setName(value)
 					}}
 				/>
 				<Field
 					label={tr('Email', 'البريد الإلكتروني')}
+					focusRequest={actions.fieldErrors}
+					error={actions.fieldErrors['email']}
 					value={email}
 					keyboardType="email-address"
 					autoCapitalize="none"
@@ -394,6 +400,7 @@ function PersonalDetails ({ user, onUser }: ProfileProps) {
 						'يتطلب تغيير بريدك الإلكتروني رمزًا يُرسل إلى العنوان الجديد.',
 					)}
 					onChangeText={(value) => {
+						actions.clearField('email')
 						setIsDirty(true)
 						setEmail(value)
 					}}
@@ -431,8 +438,10 @@ function PersonalDetails ({ user, onUser }: ProfileProps) {
 					</AppText>
 					<Field
 						label={tr('Verification code', 'رمز التحقق')}
+						focusRequest={actions.fieldErrors}
+						error={actions.fieldErrors['code']}
 						value={code}
-						onChangeText={(value) => setCode(codeDigits(value))}
+						onChangeText={actions.edit('code', (value) => setCode(codeDigits(value)))}
 						keyboardType="number-pad"
 						autoComplete="one-time-code"
 						maxLength={6}
@@ -477,16 +486,16 @@ function PasswordSettings ({ user, onUser }: ProfileProps) {
 	const handleSave = () => {
 		void actions.run(async () => {
 			if (hasPassword && !currentPassword) {
-				throw new Error(tr('Enter your current password', 'أدخل كلمة المرور الحالية'))
+				throw new FieldError('currentPassword', tr('Enter your current password', 'أدخل كلمة المرور الحالية'))
 			}
 			if (newPassword.length < 8) {
-				throw new Error(tr(
+				throw new FieldError('newPassword', tr(
 					'Password must contain at least 8 characters',
 					'يجب أن تتكون كلمة المرور من ٨ أحرف على الأقل',
 				))
 			}
 			if (newPassword !== confirmation) {
-				throw new Error(tr('Passwords do not match', 'كلمتا المرور غير متطابقتين'))
+				throw new FieldError('confirmation', tr('Passwords do not match', 'كلمتا المرور غير متطابقتين'))
 			}
 			const result = await api<{ user: User }>('/auth/me/password', {
 				method: 'POST',
@@ -520,8 +529,10 @@ function PasswordSettings ({ user, onUser }: ProfileProps) {
 			) : (
 				<Field
 					label={tr('Current password', 'كلمة المرور الحالية')}
+					focusRequest={actions.fieldErrors}
+					error={actions.fieldErrors['currentPassword']}
 					value={currentPassword}
-					onChangeText={setCurrentPassword}
+					onChangeText={actions.edit('currentPassword', setCurrentPassword)}
 					secureTextEntry
 					autoCapitalize="none"
 					autoComplete="current-password"
@@ -531,8 +542,10 @@ function PasswordSettings ({ user, onUser }: ProfileProps) {
 			)}
 			<Field
 				label={tr('New password', 'كلمة المرور الجديدة')}
+				focusRequest={actions.fieldErrors}
+				error={actions.fieldErrors['newPassword']}
 				value={newPassword}
-				onChangeText={setNewPassword}
+				onChangeText={actions.edit('newPassword', setNewPassword)}
 				secureTextEntry
 				autoCapitalize="none"
 				autoComplete="new-password"
@@ -541,8 +554,10 @@ function PasswordSettings ({ user, onUser }: ProfileProps) {
 			/>
 			<Field
 				label={tr('Confirm new password', 'تأكيد كلمة المرور الجديدة')}
+				focusRequest={actions.fieldErrors}
+				error={actions.fieldErrors['confirmation']}
 				value={confirmation}
-				onChangeText={setConfirmation}
+				onChangeText={actions.edit('confirmation', setConfirmation)}
 				secureTextEntry
 				autoCapitalize="none"
 				autoComplete="new-password"
@@ -587,7 +602,7 @@ function TwoFactorSettings ({ user, onUser }: ProfileProps) {
 	const handleEnable = () => {
 		void actions.run(async () => {
 			if (code.length !== 6) {
-				throw new Error(tr(
+				throw new FieldError('code', tr(
 					'Enter the 6-digit authenticator code',
 					'أدخل رمز تطبيق المصادقة المكوّن من ٦ أرقام',
 				))
@@ -605,13 +620,13 @@ function TwoFactorSettings ({ user, onUser }: ProfileProps) {
 	const handleDisable = () => {
 		void actions.run(async () => {
 			if (!code && !password) {
-				throw new Error(tr(
+				throw new FieldError('code', tr(
 					'Enter an authenticator code or your password',
 					'أدخل رمز تطبيق المصادقة أو كلمة المرور',
 				))
 			}
 			if (code && code.length !== 6) {
-				throw new Error(tr(
+				throw new FieldError('code', tr(
 					'Enter the 6-digit authenticator code',
 					'أدخل رمز تطبيق المصادقة المكوّن من ٦ أرقام',
 				))
@@ -699,8 +714,10 @@ function TwoFactorSettings ({ user, onUser }: ProfileProps) {
 					) : null}
 					<Field
 						label={tr('Authenticator code', 'رمز تطبيق المصادقة')}
+						focusRequest={actions.fieldErrors}
+						error={actions.fieldErrors['code']}
 						value={code}
-						onChangeText={(value) => setCode(codeDigits(value))}
+						onChangeText={actions.edit('code', (value) => setCode(codeDigits(value)))}
 						keyboardType="number-pad"
 						maxLength={6}
 						isLtr
@@ -733,8 +750,10 @@ function TwoFactorSettings ({ user, onUser }: ProfileProps) {
 					</AppText>
 					<Field
 						label={tr('Authenticator code', 'رمز تطبيق المصادقة')}
+						focusRequest={actions.fieldErrors}
+						error={actions.fieldErrors['code']}
 						value={code}
-						onChangeText={(value) => setCode(codeDigits(value))}
+						onChangeText={actions.edit('code', (value) => setCode(codeDigits(value)))}
 						keyboardType="number-pad"
 						maxLength={6}
 						isLtr
@@ -744,7 +763,7 @@ function TwoFactorSettings ({ user, onUser }: ProfileProps) {
 						<Field
 							label={tr('Current password', 'كلمة المرور الحالية')}
 							value={password}
-							onChangeText={setPassword}
+							onChangeText={actions.edit('code', setPassword)}
 							secureTextEntry
 							autoCapitalize="none"
 							isLtr
@@ -950,7 +969,7 @@ function AiSettings ({ user, onUser }: ProfileProps) {
 		void actions.run(async () => {
 			const apiKey = keyDraft.trim()
 			if (apiKey.length < 10 || !apiKey.startsWith('sk-')) {
-				throw new Error(tr(
+				throw new FieldError('keyDraft', tr(
 					'Enter a valid Anthropic API key',
 					'أدخل مفتاح Anthropic API صحيحًا',
 				))
@@ -1057,8 +1076,10 @@ function AiSettings ({ user, onUser }: ProfileProps) {
 				<>
 					<Field
 						label={tr('Anthropic API key', 'مفتاح Anthropic API')}
+						focusRequest={actions.fieldErrors}
+						error={actions.fieldErrors['keyDraft']}
 						value={keyDraft}
-						onChangeText={setKeyDraft}
+						onChangeText={actions.edit('keyDraft', setKeyDraft)}
 						secureTextEntry
 						autoCapitalize="none"
 						autoCorrect={false}
@@ -1122,10 +1143,10 @@ function DeleteAccount ({ user }: ProfileProps) {
 				return
 			}
 			if (hasPassword && !confirmation) {
-				throw new Error(tr('Enter your password', 'أدخل كلمة المرور'))
+				throw new FieldError('confirmation', tr('Enter your password', 'أدخل كلمة المرور'))
 			}
 			if (!hasPassword && confirmation.trim().toUpperCase() !== 'DELETE') {
-				throw new Error(tr('Type DELETE to confirm', 'اكتب DELETE للتأكيد'))
+				throw new FieldError('confirmation', tr('Type DELETE to confirm', 'اكتب DELETE للتأكيد'))
 			}
 			const ok = await actions.confirm(
 				tr('Delete account permanently?', 'حذف الحساب نهائيًا؟'),
@@ -1197,8 +1218,10 @@ function DeleteAccount ({ user }: ProfileProps) {
 						label={hasPassword
 							? tr('Enter your password to confirm', 'أدخل كلمة المرور للتأكيد')
 							: tr('Type DELETE to confirm', 'اكتب DELETE للتأكيد')}
+						focusRequest={actions.fieldErrors}
+						error={actions.fieldErrors['confirmation']}
 						value={confirmation}
-						onChangeText={setConfirmation}
+						onChangeText={actions.edit('confirmation', setConfirmation)}
 						secureTextEntry={hasPassword}
 						autoCapitalize={hasPassword ? 'none' : 'characters'}
 						autoCorrect={false}

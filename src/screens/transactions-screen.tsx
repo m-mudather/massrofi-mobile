@@ -1,5 +1,10 @@
+import { FieldError } from '../lib/field-errors'
+import { categoryTree } from '../lib/category-style'
+import { WalletBadge } from '../ui/wallet-appearance'
+import { fonts } from '../ui/theme'
+import { dateEntry } from '../lib/number-entry'
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { rememberDeletedTransaction } from '../features/transaction-undo'
 import { Image, Pressable, View } from 'react-native'
 import { api } from '../api/client'
@@ -31,14 +36,40 @@ import {
 } from '../ui/primitives'
 import { useAppTheme } from '../ui/theme-context'
 
+function nextRun (date: string, repeatFrequency: string, now = Date.now()) {
+	const next = new Date(date)
+	do {
+		if (repeatFrequency === 'DAILY') {
+			next.setDate(next.getDate() + 1)
+		} else if (repeatFrequency === 'WEEKLY') {
+			next.setDate(next.getDate() + 7)
+		} else if (repeatFrequency === 'YEARLY') {
+			next.setFullYear(next.getFullYear() + 1)
+		} else {
+			next.setMonth(next.getMonth() + 1)
+		}
+	} while (next.getTime() <= now)
+	return next
+}
+
+const transactionResets = {
+	type: ['categoryId', 'categoryItemId'],
+	categoryId: ['categoryItemId'],
+}
+const transferResets = { fromBankAccountId: ['toBankAccountId'] }
+
 /** Displays one transaction and opens its details. */
-export function TransactionRow ({ transaction, hidden = false }: { transaction: Data; hidden?: boolean }) {
+export function TransactionRow ({ transaction, hidden = false, grouped = false }: { transaction: Data; hidden?: boolean; grouped?: boolean }) {
 	const f = useFinance()
 	const { locale } = useI18n()
 	const { colors } = useAppTheme()
 	const delta = balanceDelta(transaction.type, transaction.amount)
-	const category = f.find('Category', transaction.categoryId)
-	const title = transaction.note || f.name(category) || labelFor(transaction.type, locale)
+	const tree = categoryTree(f.records.Category)
+	const item = f.find('CategoryItem', transaction.categoryItemId)
+	const category = tree.byId.get(transaction.categoryId || item?.categoryId)
+	const categoryPath = tree.path(category).map(f.name)
+	if (item) categoryPath.push(f.name(item))
+	const title = transaction.note || f.name(item) || f.name(category) || labelFor(transaction.type, locale)
 	const open = () => {
 		if (transaction.transferGroupId) {
 			f.navigate('transfer', { id: transaction.transferGroupId })
@@ -54,21 +85,25 @@ export function TransactionRow ({ transaction, hidden = false }: { transaction: 
 				onPress={open}
 				style={{ gap: 12, flexDirection: 'row', alignItems: 'center' }}
 			>
-				<View style={{ padding: 10, borderRadius: 22, backgroundColor: (delta >= 0 ? colors.income : colors.expense) + '16' }}>
-					<Ionicons name={transaction.transferGroupId ? 'swap-horizontal' : delta >= 0 ? 'arrow-down' : 'arrow-up'} size={20} color={delta >= 0 ? colors.income : colors.expense} />
-				</View>
+				{!transaction.transferGroupId && (category || item) ? (
+					<WalletBadge {...tree.style(category, item)} />
+				) : (
+					<View style={{ padding: 10, borderRadius: 22, backgroundColor: (delta >= 0 ? colors.income : colors.expense) + '16' }}>
+						<Ionicons name={transaction.transferGroupId ? 'swap-horizontal' : delta >= 0 ? 'arrow-down' : 'arrow-up'} size={20} color={delta >= 0 ? colors.income : colors.expense} />
+					</View>
+				)}
 				<View style={{ flex: 1, gap: 3 }}>
 					<View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-						<AppText style={{ flex: 1, minWidth: 92 }}>{title}</AppText>
-						<AppText style={{ flexShrink: 1, color: delta >= 0 ? colors.income : colors.expense }}>
+						<AppText numberOfLines={2} style={{ flex: 1, minWidth: 92, fontFamily: fonts.medium }}>{title}</AppText>
+						<AppText style={{ flexShrink: 1, fontFamily: fonts.semibold, fontVariant: ['tabular-nums'], color: delta >= 0 ? colors.income : colors.expense }}>
 							{hidden ? '••••' : formatMoney(delta, f.currency(transaction.accountId), locale)}
 						</AppText>
 					</View>
 					<AppText variant="caption" isMuted>
 						{[
-							displayDate(transaction.date),
+							!grouped && displayDate(transaction.date),
 							f.name(f.find('BankAccount', transaction.bankAccountId)),
-							f.name(category),
+							categoryPath.filter(name => name !== title).join(' / '),
 						].filter(Boolean).join(' · ')}
 					</AppText>
 				</View>
@@ -83,6 +118,7 @@ export function HistoryScreen () {
 	const f = useFinance()
 	const tr = useText()
 	const { locale } = useI18n()
+	const { colors } = useAppTheme()
 	const [search, setSearch] = useState('')
 	const [type, setType] = useState('')
 	const [bank, setBank] = useState(f.route.params?.bankAccountId || '')
@@ -109,16 +145,17 @@ export function HistoryScreen () {
 			if (f.walletId && tx.accountId !== f.walletId) return false
 			if (type && tx.type !== type) return false
 			if (bank && tx.bankAccountId !== bank) return false
-			if (category && tx.categoryId !== category) return false
+			if (category && !categoryTree(f.records.Category).path(f.find('Category', tx.categoryId)).some(c => c.id === category)) return false
 			const date = displayDate(tx.date)
 			if (from && date < from) return false
 			if (to && date > to) return false
-			if (minimum !== null && tx.amount * 1000 < minimum) return false
-			if (maximum !== null && tx.amount * 1000 > maximum) return false
+			if (minimum !== null && tx.amount < minimum) return false
+			if (maximum !== null && tx.amount > maximum) return false
 			if (text) {
 				const haystack = [
 					tx.note,
-					f.name(f.find('Category', tx.categoryId)),
+					...categoryTree(f.records.Category).path(f.find('Category', tx.categoryId)).map(f.name),
+					f.name(f.find('CategoryItem', tx.categoryItemId)),
 					f.name(f.find('BankAccount', tx.bankAccountId)),
 					f.name(f.find('Contact', tx.contactId)),
 					String(tx.amount),
@@ -135,12 +172,17 @@ export function HistoryScreen () {
 				<Button label={tr('Add transaction', 'إضافة عملية')} onPress={() => f.navigate('transaction', { bankAccountId: bank || undefined })} />
 				<Button label={tr('Transfer', 'تحويل')} variant="secondary" onPress={() => f.navigate('transfer')} />
 			</Row>
-			<Field label={tr('Search', 'بحث')} value={search} onChangeText={setSearch} />
-			<Button
-				label={showFilters ? tr('Hide filters', 'إخفاء عوامل التصفية') : tr('Filters', 'عوامل التصفية')}
-				variant="ghost"
-				onPress={() => setShowFilters(!showFilters)}
-			/>
+			<View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+				<View style={{ flex: 1 }}>
+					<Field hideLabel leadingIcon="search-outline" label={tr('Search', 'بحث')} placeholder={tr('Search transactions', 'ابحث في العمليات')} value={search} onChangeText={setSearch} />
+				</View>
+				<Pressable accessibilityRole="button" accessibilityLabel={tr('Filters', 'عوامل التصفية')} accessibilityState={{ expanded: showFilters }}
+					onPress={() => setShowFilters(!showFilters)}
+					style={{ backgroundColor: showFilters || type || bank || category || from || to || min || max ? colors.primarySoft : colors.surface,
+						padding: 14, borderRadius: 15, borderWidth: 1, borderColor: colors.border }}>
+					<Ionicons name="options-outline" color={colors.primary} size={22} />
+				</Pressable>
+			</View>
 			{showFilters ? (
 				<Card>
 					<Select
@@ -161,12 +203,12 @@ export function HistoryScreen () {
 						label={tr('Category', 'التصنيف')}
 						value={category}
 						onChange={setCategory}
-						options={f.records.Category.map((c) => ({ value: c.id, label: f.name(c) }))}
+						options={categoryTree(f.records.Category).options(f.name)}
 					/>
-					<Field label={tr('From date', 'من تاريخ')} placeholder="YYYY-MM-DD" value={from} onChangeText={setFrom} isLtr />
-					<Field label={tr('To date', 'إلى تاريخ')} placeholder="YYYY-MM-DD" value={to} onChangeText={setTo} isLtr />
-					<Field label={tr('Minimum amount', 'الحد الأدنى للمبلغ')} value={min} onChangeText={setMin} keyboardType="decimal-pad" isLtr />
-					<Field label={tr('Maximum amount', 'الحد الأقصى للمبلغ')} value={max} onChangeText={setMax} keyboardType="decimal-pad" isLtr />
+					<Field label={tr('From date', 'من تاريخ')} placeholder="YYYY-MM-DD" value={from} onChangeText={text => setFrom(dateEntry(text))} inputMode="numeric" keyboardType="number-pad" isLtr />
+					<Field label={tr('To date', 'إلى تاريخ')} placeholder="YYYY-MM-DD" value={to} onChangeText={text => setTo(dateEntry(text))} inputMode="numeric" keyboardType="number-pad" isLtr />
+					<Field label={tr('Minimum amount', 'الحد الأدنى للمبلغ')} value={min} onChangeText={setMin} inputMode="decimal" keyboardType="decimal-pad" isLtr />
+					<Field label={tr('Maximum amount', 'الحد الأقصى للمبلغ')} value={max} onChangeText={setMax} inputMode="decimal" keyboardType="decimal-pad" isLtr />
 					<Button
 						label={tr('Clear filters', 'مسح عوامل التصفية')}
 						variant="ghost"
@@ -184,9 +226,22 @@ export function HistoryScreen () {
 			) : null}
 			{filtered.length === 0 ? (
 				<StateMessage title={tr('No transactions found', 'لا توجد عمليات')} />
-			) : filtered.slice(0, limit).map((tx) => (
-				<TransactionRow key={tx.id} transaction={tx} />
-			))}
+			) : filtered.slice(0, limit).map((tx, index) => {
+				const date = displayDate(tx.date)
+				const heading = index === 0 || displayDate(filtered[index - 1].date) !== date
+				return (
+					<Fragment key={tx.id}>
+						{heading && (
+							<AppText variant="caption" isMuted style={{ fontFamily: fonts.semibold }}>
+								{date === today() ? tr('Today', 'اليوم') : new Date(date + 'T12:00:00').toLocaleDateString(
+									locale === 'ar' ? 'ar-EG' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' },
+								)}
+							</AppText>
+						)}
+						<TransactionRow transaction={tx} grouped />
+					</Fragment>
+				)
+			})}
 			{filtered.length > limit ? (
 				<Button label={tr('Show more', 'عرض المزيد')} variant="secondary" onPress={() => setLimit(limit + 50)} />
 			) : null}
@@ -203,12 +258,14 @@ export function TransactionScreen () {
 	const params = f.route.params || {}
 	const existing = f.find('Transaction', params.id)
 	const [receipt, setReceipt] = useState<string | null>(existing?.receiptData || null)
+	const [attachmentsOpen, setAttachmentsOpen] = useState(Boolean(existing?.hasReceipt || existing?.receiptData))
 	const [receiptChanged, setReceiptChanged] = useState(false)
 	const [scan, setScan] = useState<any>(null)
 	const [external, setExternal] = useState<Record<string, any> | undefined>()
 	const [values, setValues] = useState<Record<string, any>>({})
 	const [error, setError] = useState<string | null>(null)
 	const [isScanning, setIsScanning] = useState(false)
+	const [needsNote, setNeedsNote] = useState(false)
 	const [suggestion, setSuggestion] = useState<any>(null)
 
 	const banks = f.records.BankAccount.filter(
@@ -216,9 +273,10 @@ export function TransactionScreen () {
 			(!b.isArchived || b.id === existing?.bankAccountId) &&
 			f.canWrite(b.accountId),
 	)
-	const latest = [...f.records.Transaction].sort(
+	const tree = useMemo(() => categoryTree(f.records.Category), [f.records.Category])
+	const latest = useMemo(() => [...f.records.Transaction].sort(
 		(a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')),
-	)
+	), [f.records.Transaction])
 	const lastBank = latest.find(
 		(tx) =>
 			tx.userId === f.user?.id &&
@@ -333,7 +391,6 @@ export function TransactionScreen () {
 		if (scan.categoryItem?.id) next.categoryItemId = scan.categoryItem.id
 		if (scan.bankAccount?.id) next.bankAccountId = scan.bankAccount.id
 		setExternal(next)
-		setValues((current) => ({ ...current, ...next }))
 		setScan(null)
 	}
 
@@ -341,7 +398,8 @@ export function TransactionScreen () {
 		setError(null)
 		try {
 			const note = String(values.note ?? initial.note ?? '').trim()
-			if (!note) throw new Error(tr('Enter a note first', 'أدخل ملاحظة أولًا'))
+			if (!note) return setNeedsNote(true)
+			setNeedsNote(false)
 			const result = await api('/api/ai/categorize', {
 				method: 'POST',
 				json: {
@@ -438,9 +496,27 @@ export function TransactionScreen () {
 		)
 	}
 
+	const categoryOptions = tree.options(f.name, currentType)
+	const recentIds = new Set(latest.filter(tx => tx.type === currentType && tx.bankAccountId === currentBank?.id)
+		.map(tx => tx.categoryId).filter(Boolean))
+	const byCategory = new Map(categoryOptions.map(option => [option.value, option]))
+	const quick = [...new Set([...recentIds, ...byCategory.keys()])]
+		.flatMap(id => byCategory.get(id) || [])
+	const currency = f.currency(currentBank?.accountId)
+	let balanceHint: string | undefined
+	if (currentBank) {
+		try {
+			const amount = parseAmount(String(values.amount ?? initial.amount ?? ''), currency)
+			const original = existing?.bankAccountId === currentBank.id ? balanceDelta(existing.type, existing.amount) : 0
+			const projected = addMoney(addMoney(currentBank.balance, -original, currency), balanceDelta(currentType, amount), currency)
+			balanceHint = tr('Balance after saving', 'الرصيد بعد الحفظ') + ' · ' + formatMoney(projected, currency, locale)
+		} catch {
+			// The field validates partial amounts on submit.
+		}
+	}
 	const fields: FormField[] = [
 		{
-			key: 'type',
+			key: 'type', segmented: true,
 			label: tr('Type', 'النوع'),
 			type: 'select',
 			required: true,
@@ -448,7 +524,7 @@ export function TransactionScreen () {
 				(value) => ({ value, label: labelFor(value, locale) }),
 			),
 		},
-		{ key: 'amount', label: tr('Amount', 'المبلغ'), type: 'money', required: true },
+		{ key: 'amount', label: tr('Amount', 'المبلغ'), type: 'money', required: true, hint: balanceHint },
 		{
 			key: 'bankAccountId',
 			label: tr('Bank account', 'الحساب البنكي'),
@@ -457,34 +533,39 @@ export function TransactionScreen () {
 			options: banks.map((b) => ({
 				value: b.id,
 				label: `${b.name} — ${f.name(f.find('Account', b.accountId))}`,
+				badge: { icon: b.icon || 'card', color: b.color || '#08775D' },
 			})),
 		},
-		{ key: 'date', label: tr('Date', 'التاريخ'), type: 'date', required: true },
+		{ key: 'date', label: tr('Date', 'التاريخ'), type: 'date', required: true, quickDate: true },
 		{
 			key: 'categoryId',
 			label: tr('Category', 'التصنيف'),
 			type: 'select',
-			options: f.records.Category
-				.filter((c) => c.type === currentType)
-				.map((c) => ({ value: c.id, label: f.name(c) })),
+			options: categoryOptions, quick,
 		},
 		{
 			key: 'categoryItemId',
+			omitWhenEmpty: true,
 			label: tr('Category item', 'عنصر التصنيف'),
 			type: 'select',
 			options: f.records.CategoryItem
 				.filter((c) => c.categoryId === (values.categoryId ?? initial.categoryId))
-				.map((c) => ({ value: c.id, label: f.name(c) })),
+				.map((c) => ({ value: c.id, label: f.name(c),
+					badge: tree.style(tree.byId.get(c.categoryId), c) })),
 		},
 		{
-			key: 'contactId',
+			key: 'contactId', detail: true,
 			label: tr('Contact', 'جهة الاتصال'),
 			type: 'select',
 			options: f.records.Contact.map((c) => ({ value: c.id, label: c.name })),
 		},
-		{ key: 'note', label: tr('Note', 'ملاحظة'), type: 'multiline' },
 		{
-			key: 'repeatFrequency',
+			key: 'note', label: tr('Note', 'ملاحظة'), type: 'multiline',
+			error: needsNote && !String(values.note ?? initial.note ?? '').trim()
+				? tr('Enter a note first', 'أدخل ملاحظة أولًا') : undefined,
+		},
+		{
+			key: 'repeatFrequency', detail: true,
 			label: tr('Repeat automatically', 'تكرار تلقائي'),
 			type: 'select',
 			hidden: (v) =>
@@ -509,24 +590,19 @@ export function TransactionScreen () {
 		})
 	}
 
-	const suggestions = existing
-		? []
-		: latest
-			.filter(
-				(tx, index, list) =>
-					tx.type === currentType &&
-					['EXPENSE', 'INCOME'].includes(tx.type) &&
-					banks.some((b) => b.id === tx.bankAccountId) &&
-					list.findIndex(
-						(other) =>
-							other.type === tx.type &&
-							other.bankAccountId === tx.bankAccountId &&
-							other.categoryId === tx.categoryId &&
-							other.amount === tx.amount &&
-							other.note === tx.note,
-					) === index,
-			)
-			.slice(0, 4)
+	const suggestions: Data[] = []
+	if (!existing && ['EXPENSE', 'INCOME'].includes(currentType)) {
+		const allowedBanks = new Set(banks.map(bank => bank.id))
+		const seen = new Set<string>()
+		for (const tx of latest) {
+			if (tx.type !== currentType || !allowedBanks.has(tx.bankAccountId)) continue
+			const key = JSON.stringify([tx.bankAccountId, tx.categoryId, tx.amount, tx.note])
+			if (seen.has(key)) continue
+			seen.add(key)
+			suggestions.push(tx)
+			if (suggestions.length === 4) break
+		}
+	}
 
 	const applySuggestion = (source: Data) => {
 		const next = {
@@ -539,7 +615,6 @@ export function TransactionScreen () {
 			contactId: source.contactId || '',
 		}
 		setExternal(next)
-		setValues((current) => ({ ...current, ...next }))
 	}
 
 	return (
@@ -548,56 +623,116 @@ export function TransactionScreen () {
 			onBack={f.goBack}
 		>
 			{existing ? <SyncBadge record={existing} /> : null}
-			<Card>
-				<AppText variant="heading">{tr('Receipt', 'الإيصال')}</AppText>
-				{receipt ? (
-					<Image
-						source={{ uri: receipt }}
-						style={{ width: '100%', height: 220 }}
-						resizeMode="contain"
-						accessibilityLabel={tr('Receipt image', 'صورة الإيصال')}
-					/>
-				) : null}
-				<Row>
-					<Button label={tr('Camera', 'الكاميرا')} variant="secondary" onPress={() => void handlePick('camera')} />
-					<Button label={tr('Choose image', 'اختيار صورة')} variant="secondary" onPress={() => void handlePick('library')} />
-					{receipt ? (
-						<>
-							<Button label={tr('Scan receipt', 'تحليل الإيصال')} onPress={handleScan} isLoading={isScanning} />
+			<Form
+				afterActions={<>
+					<Pressable accessibilityRole="button" accessibilityState={{ expanded: attachmentsOpen }}
+						onPress={() => setAttachmentsOpen(!attachmentsOpen)}
+						style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 }}>
+						<Ionicons name="receipt-outline" color={colors.primary} size={20} />
+						<AppText style={{ flex: 1, color: colors.primaryInk }}>{receipt ? tr('Receipt attached', 'الإيصال مرفق') : tr('Attach or scan a receipt', 'إرفاق إيصال أو مسحه')}</AppText>
+						<Ionicons name={attachmentsOpen ? 'chevron-up' : 'chevron-down'} color={colors.muted} size={18} />
+					</Pressable>
+					{attachmentsOpen && (
+						<Card>
+							<AppText variant="heading">{tr('Receipt', 'الإيصال')}</AppText>
+							{receipt ? (
+								<Image
+									source={{ uri: receipt }}
+									style={{ width: '100%', height: 220 }}
+									resizeMode="contain"
+									accessibilityLabel={tr('Receipt image', 'صورة الإيصال')}
+								/>
+							) : null}
+							<Row>
+								<Button label={tr('Camera', 'الكاميرا')} variant="secondary" onPress={() => void handlePick('camera')} />
+								<Button label={tr('Choose image', 'اختيار صورة')} variant="secondary" onPress={() => void handlePick('library')} />
+								{receipt ? (
+									<>
+										<Button label={tr('Scan receipt', 'تحليل الإيصال')} onPress={handleScan} isLoading={isScanning} />
+										<Button
+											label={tr('Remove receipt', 'إزالة الإيصال')}
+											variant="ghost"
+											onPress={() => {
+												setReceipt(null)
+												setReceiptChanged(true)
+												setScan(null)
+											}}
+										/>
+									</>
+								) : null}
+							</Row>
+							{scan ? (
+								<View style={{ gap: 8 }}>
+									<AppText>{tr('Review scanned receipt', 'راجع بيانات الإيصال')}</AppText>
+									{scan.merchant ? <AppText>{scan.merchant}</AppText> : null}
+									{scan.totalAmount != null ? (
+										<AppText>{formatMoney(scan.totalAmount, scan.currency || f.currency(currentBank?.accountId), locale)}</AppText>
+									) : null}
+									{scan.date ? <AppText>{scan.date}</AppText> : null}
+									{scan.duplicate ? (
+										<AppText style={{ color: colors.danger }}>
+											{tr('A similar transaction already exists.', 'توجد عملية مشابهة مسجلة مسبقًا.')}
+										</AppText>
+									) : null}
+									<Button label={tr('Apply scanned details', 'تطبيق البيانات المستخرجة')} onPress={applyScan} />
+								</View>
+							) : null}
+							{error ? <AppText accessibilityRole="alert" style={{ color: colors.danger }}>{error}</AppText> : null}
+						</Card>
+					)}
+					{!attachmentsOpen && error && <AppText accessibilityRole="alert" style={{ color: colors.danger }}>{error}</AppText>}
+
+					{suggestions.length > 0 ? (
+						<View style={{ gap: 8 }}>
+							<AppText variant="caption" isMuted>
+								{tr('Use a recent transaction', 'استخدام عملية سابقة')}
+							</AppText>
+							<Row>
+								{suggestions.map((source) => (
+									<Button
+										key={source.id}
+										variant="ghost"
+										label={`${source.note || f.name(f.find('Category', source.categoryId)) || labelFor(source.type, locale)} · ${formatMoney(source.amount, f.currency(source.accountId), locale)}`}
+										onPress={() => applySuggestion(source)}
+									/>
+								))}
+							</Row>
+						</View>
+					) : null}
+					{!existing ? (
+						<Row>
 							<Button
-								label={tr('Remove receipt', 'إزالة الإيصال')}
+								label={tr('Manage categories', 'إدارة التصنيفات')}
 								variant="ghost"
-								onPress={() => {
-									setReceipt(null)
-									setReceiptChanged(true)
-									setScan(null)
-								}}
+								onPress={() => f.navigate('categories')}
 							/>
+						</Row>
+					) : null}
+					{f.user?.aiFeaturesEnabled !== false ? (
+						<>
+							<Button label={tr('Suggest category', 'اقتراح تصنيف')} variant="ghost" onPress={handleCategorize} />
+							{suggestion ? (
+								<Button
+									variant="secondary"
+									label={`${tr('Use', 'استخدام')}: ${f.name(f.find('Category', suggestion.categoryId))}`}
+									onPress={() => {
+										const next = {
+											categoryId: suggestion.categoryId,
+											categoryItemId: suggestion.categoryItemId || '',
+										}
+										setExternal(next)
+										setSuggestion(null)
+									}}
+								/>
+							) : null}
 						</>
 					) : null}
-				</Row>
-				{scan ? (
-					<View style={{ gap: 8 }}>
-						<AppText>{tr('Review scanned receipt', 'راجع بيانات الإيصال')}</AppText>
-						{scan.merchant ? <AppText>{scan.merchant}</AppText> : null}
-						{scan.totalAmount != null ? (
-							<AppText>{formatMoney(scan.totalAmount, scan.currency || f.currency(currentBank?.accountId), locale)}</AppText>
-						) : null}
-						{scan.date ? <AppText>{scan.date}</AppText> : null}
-						{scan.duplicate ? (
-							<AppText style={{ color: colors.danger }}>
-								{tr('A similar transaction already exists.', 'توجد عملية مشابهة مسجلة مسبقًا.')}
-							</AppText>
-						) : null}
-						<Button label={tr('Apply scanned details', 'تطبيق البيانات المستخرجة')} onPress={applyScan} />
-					</View>
-				) : null}
-				{error ? <AppText accessibilityRole="alert" style={{ color: colors.danger }}>{error}</AppText> : null}
-			</Card>
-			<Form
+				</>}
 				fields={fields}
+				submitLabel={existing ? tr('Save changes', 'حفظ التعديلات') : currentType === 'EXPENSE' ? tr('Save expense', 'حفظ المصروف') : currentType === 'INCOME' ? tr('Save income', 'حفظ الدخل') : tr('Save', 'حفظ')}
 				initial={initial}
 				externalValues={external}
+				clearOnChange={transactionResets}
 				onValuesChange={setValues}
 				currency={(v) => f.currency(f.find('BankAccount', v.bankAccountId)?.accountId)}
 				onCancel={f.goBack}
@@ -605,9 +740,12 @@ export function TransactionScreen () {
 					existing ? undefined : tr('Save and add another', 'حفظ وإضافة عملية أخرى')
 				}
 				onSubmit={async (output, changed, isSecondary) => {
+					if (!banks.some(bank => bank.id === output.bankAccountId)) {
+						throw new FieldError('bankAccountId', tr('Choose an available account', 'اختر حسابًا متاحًا'))
+					}
 					const item = f.find('CategoryItem', output.categoryItemId)
 					if (item && item.categoryId !== output.categoryId) {
-						throw new Error(tr('The selected item does not belong to this category', 'العنصر المحدد لا يتبع هذا التصنيف'))
+						throw new FieldError('categoryItemId', tr('The selected item does not belong to this category', 'العنصر المحدد لا يتبع هذا التصنيف'))
 					}
 					if (existing) {
 						const changes = { ...changed }
@@ -624,18 +762,7 @@ export function TransactionScreen () {
 						if (!data.note && item) data.note = f.name(item)
 						const bank = f.find('BankAccount', data.bankAccountId)
 						if (repeatFrequency && bank) {
-							const next = new Date(data.date)
-							do {
-								if (repeatFrequency === 'DAILY') {
-									next.setDate(next.getDate() + 1)
-								} else if (repeatFrequency === 'WEEKLY') {
-									next.setDate(next.getDate() + 7)
-								} else if (repeatFrequency === 'YEARLY') {
-									next.setFullYear(next.getFullYear() + 1)
-								} else {
-									next.setMonth(next.getMonth() + 1)
-								}
-							} while (next.getTime() <= Date.now())
+							const next = nextRun(data.date, repeatFrequency)
 							data.recurringRuleId = await f.mutate(
 								'RecurringRule',
 								'create',
@@ -671,54 +798,7 @@ export function TransactionScreen () {
 					}
 					f.goBack()
 				}}
-			>
-				{suggestions.length > 0 ? (
-					<View style={{ gap: 8 }}>
-						<AppText variant="caption" isMuted>
-							{tr('Use a recent transaction', 'استخدام عملية سابقة')}
-						</AppText>
-						<Row>
-							{suggestions.map((source) => (
-								<Button
-									key={source.id}
-									variant="ghost"
-									label={`${source.note || f.name(f.find('Category', source.categoryId)) || labelFor(source.type, locale)} · ${formatMoney(source.amount, f.currency(source.accountId), locale)}`}
-									onPress={() => applySuggestion(source)}
-								/>
-							))}
-						</Row>
-					</View>
-				) : null}
-				{!existing ? (
-					<Row>
-						<Button
-							label={tr('Manage categories', 'إدارة التصنيفات')}
-							variant="ghost"
-							onPress={() => f.navigate('categories')}
-						/>
-					</Row>
-				) : null}
-				{f.user?.aiFeaturesEnabled !== false ? (
-					<>
-						<Button label={tr('Suggest category', 'اقتراح تصنيف')} variant="ghost" onPress={handleCategorize} />
-						{suggestion ? (
-							<Button
-								variant="secondary"
-								label={`${tr('Use', 'استخدام')}: ${f.name(f.find('Category', suggestion.categoryId))}`}
-								onPress={() => {
-									const next = {
-										categoryId: suggestion.categoryId,
-										categoryItemId: suggestion.categoryItemId || '',
-									}
-									setExternal(next)
-									setValues((current) => ({ ...current, ...next }))
-									setSuggestion(null)
-								}}
-							/>
-						) : null}
-					</>
-				) : null}
-			</Form>
+			/>
 			{existing && ['EXPENSE', 'INCOME'].includes(existing.type) ? (
 				<Button
 					label={tr('Repeat transaction', 'تكرار العملية')}
@@ -742,11 +822,26 @@ export function TransferScreen () {
 	const banks = f.records.BankAccount.filter(
 		(b) => !b.isArchived && f.canWrite(b.accountId),
 	)
-	const options = banks.map((b) => ({
+	if (f.route.params?.id && !existing) {
+		return (
+			<Screen title={tr('Transfer', 'تحويل')} onBack={f.goBack}>
+				<StateMessage title={tr('Transfer not found', 'التحويل غير موجود')} />
+			</Screen>
+		)
+	}
+	const eligible = banks.filter(bank => banks.some(other =>
+		other.id !== bank.id && other.accountId === bank.accountId,
+	))
+	const options = eligible.map((b) => ({
 		value: b.id,
 		label: `${b.name} — ${f.name(f.find('Account', b.accountId))}`,
 	}))
-	const first = banks.find((b) => !f.walletId || b.accountId === f.walletId)
+	const first = eligible.find(b => b.accountId === f.walletId) || (!f.walletId ? eligible[0] : undefined)
+	const sourceId = preview?.fromBankAccountId ?? existing?.fromBankAccountId ?? first?.id
+	const source = eligible.find(b => b.id === sourceId)
+	const destinations = options.filter(option =>
+		option.value !== sourceId && f.find('BankAccount', option.value)?.accountId === source?.accountId,
+	)
 
 	const handleDelete = async () => {
 		if (!existing) return
@@ -767,13 +862,13 @@ export function TransferScreen () {
 
 	return (
 		<Screen title={existing ? tr('Edit transfer', 'تعديل التحويل') : tr('Transfer', 'تحويل')} onBack={f.goBack}>
-			{banks.length < 2 ? (
-				<StateMessage title={tr('Add at least two bank accounts to transfer money', 'أضف حسابين بنكيين على الأقل لإجراء تحويل')} />
+			{eligible.length === 0 ? (
+				<StateMessage title={tr('Add two active accounts in the same wallet to transfer money', 'أضف حسابين نشطين داخل نفس المحفظة لإجراء تحويل')} />
 			) : (
 				<Form
 					fields={[
 						{ key: 'fromBankAccountId', label: tr('From', 'من'), type: 'select', required: true, options },
-						{ key: 'toBankAccountId', label: tr('To', 'إلى'), type: 'select', required: true, options },
+						{ key: 'toBankAccountId', label: tr('To', 'إلى'), type: 'select', required: true, options: destinations },
 						{ key: 'amount', label: tr('Amount', 'المبلغ'), type: 'money', required: true },
 						{ key: 'date', label: tr('Date', 'التاريخ'), type: 'date', required: true },
 						{ key: 'note', label: tr('Note', 'ملاحظة'), type: 'multiline' },
@@ -786,14 +881,16 @@ export function TransferScreen () {
 					currency={(v) => f.currency(f.find('BankAccount', v.fromBankAccountId)?.accountId)}
 					onCancel={f.goBack}
 					onValuesChange={setPreview}
+					clearOnChange={transferResets}
+					submitLabel={existing ? tr('Save changes', 'حفظ التعديلات') : tr('Confirm transfer', 'تأكيد التحويل')}
 					onSubmit={async (values, changed) => {
 						const from = f.find('BankAccount', values.fromBankAccountId)
 						const to = f.find('BankAccount', values.toBankAccountId)
-						if (!from || !to || from.id === to.id) {
-							throw new Error(tr('Choose two different accounts', 'اختر حسابين مختلفين'))
+						if (!from || !to || from.id === to.id || !eligible.includes(from) || !eligible.includes(to)) {
+							throw new FieldError('toBankAccountId', tr('Choose two different accounts', 'اختر حسابين مختلفين'))
 						}
 						if (from.accountId !== to.accountId) {
-							throw new Error(tr('Both accounts must belong to the same wallet', 'يجب أن يتبع الحسابان المحفظة نفسها'))
+							throw new FieldError('toBankAccountId', tr('Both accounts must belong to the same wallet', 'يجب أن يتبع الحسابان المحفظة نفسها'))
 						}
 						if (existing) {
 							if (Object.keys(changed).length) {

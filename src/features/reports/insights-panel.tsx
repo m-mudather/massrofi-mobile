@@ -17,7 +17,6 @@ import {
 	selectedBudgets,
 	summarize,
 	type AiUsage,
-	type CurrencyReport,
 	type Filters,
 	type Period,
 	type Range,
@@ -55,7 +54,7 @@ interface InsightsPanelProps {
 	filters: Filters
 	range: Range
 	period: Period
-	reports: CurrencyReport[]
+	reportCurrency?: string
 	now: Date
 }
 
@@ -68,7 +67,8 @@ export function InsightsPanel (props: InsightsPanelProps) {
 	const { filters, range, period, now } = props
 	const [selected, setSelected] = useState('')
 	const wallets = f.records.Account.filter(
-		(w) => !filters.walletId || w.id === filters.walletId,
+		(w) => (!filters.walletId || w.id === filters.walletId) &&
+			(!props.reportCurrency || (w.currency || 'SAR') === props.reportCurrency),
 	)
 	const bank = f.find('BankAccount', filters.bankAccountId)
 	const available = bank ? wallets.filter((w) => w.id === bank.accountId) : wallets
@@ -217,7 +217,7 @@ export function InsightsPanel (props: InsightsPanelProps) {
 
 	const local: Array<{ id: string; text: string; isWarning?: boolean }> = []
 	const change = percentChange(summary.expense, before.expense)
-	if (summary.expense > 0 && Math.abs(change) >= 8) {
+	if (before.expense > 0 && summary.expense > 0 && Math.abs(change) >= 8) {
 		local.push({
 			id: 'expense',
 			text: change > 0
@@ -271,7 +271,9 @@ export function InsightsPanel (props: InsightsPanelProps) {
 		const name = categoryName(strongest.id)
 		local.push({
 			id: 'category',
-			text: strongest.delta > 0
+			text: strongest.prior === 0
+				? tr(`New spending on “${name}” this period`, `بدأ الصرف على «${name}» خلال هذه الفترة`)
+				: strongest.delta > 0
 				? tr(
 					`Spending on “${name}” increased by ${pct}%`,
 					`ارتفع صرفك على «${name}» بنسبة ${pct}%`,

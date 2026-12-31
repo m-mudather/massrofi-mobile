@@ -1,3 +1,5 @@
+import { FieldError } from '../lib/field-errors'
+import { useExpiryClock } from '../lib/use-expiry-clock'
 import { useEffect, useRef, useState } from 'react'
 import { Image, View } from 'react-native'
 import { api, ApiError, getSession } from '../api/client'
@@ -60,6 +62,7 @@ export function ReferralsScreen () {
 }
 
 function ReferralsContent () {
+	const now = useExpiryClock()
 	const app = useApp()
 	const tr = useText()
 	const { colors } = useAppTheme()
@@ -86,10 +89,10 @@ function ReferralsContent () {
 		void actions.run(async () => {
 			const address = email.trim().toLowerCase()
 			if (!isValidEmail(address)) {
-				throw new Error(tr('Enter a valid email address', 'أدخل بريدًا إلكترونيًا صحيحًا'))
+				throw new FieldError('email', tr('Enter a valid email address', 'أدخل بريدًا إلكترونيًا صحيحًا'))
 			}
 			if (address === app.user?.email.toLowerCase()) {
-				throw new Error(tr('You cannot invite yourself', 'لا يمكنك دعوة نفسك'))
+				throw new FieldError('email', tr('You cannot invite yourself', 'لا يمكنك دعوة نفسك'))
 			}
 			if (isLimited) {
 				throw new Error(tr(
@@ -198,8 +201,10 @@ function ReferralsContent () {
 				) : null}
 				<Field
 					label={tr('Friend’s email', 'بريد الصديق')}
+					focusRequest={actions.fieldErrors}
+					error={actions.fieldErrors['email']}
 					value={email}
-					onChangeText={setEmail}
+					onChangeText={actions.edit('email', setEmail)}
 					keyboardType="email-address"
 					autoCapitalize="none"
 					autoCorrect={false}
@@ -227,7 +232,7 @@ function ReferralsContent () {
 				<StateMessage title={tr('No pending invitations', 'لا توجد دعوات معلقة')} />
 			) : null}
 			{pending.map((invite) => {
-				const isExpired = new Date(invite.expiresAt).getTime() < Date.now()
+				const isExpired = new Date(invite.expiresAt).getTime() < now
 				return (
 					<Card key={invite.id}>
 						<AppText>{isolateLtr(invite.email)}</AppText>
@@ -1003,16 +1008,16 @@ function FeedbackContent () {
 			const message = draft.message.trim()
 			const subject = draft.subject.trim()
 			if (!CATEGORIES[draft.type].includes(draft.category)) {
-				throw new Error(tr('Select a valid category', 'اختر تصنيفًا صحيحًا'))
+				throw new FieldError('draft.category', tr('Select a valid category', 'اختر تصنيفًا صحيحًا'))
 			}
 			if (subject.length > 120) {
-				throw new Error(tr(
+				throw new FieldError('draft.subject', tr(
 					'Subject must be 120 characters or fewer',
 					'يجب ألا يتجاوز الموضوع ١٢٠ حرفًا',
 				))
 			}
 			if (message.length < 5 || message.length > 4000) {
-				throw new Error(tr(
+				throw new FieldError('draft.message', tr(
 					'Message must contain between 5 and 4,000 characters',
 					'يجب أن تحتوي الرسالة على ما بين ٥ و٤٠٠٠ حرف',
 				))
@@ -1096,6 +1101,8 @@ function FeedbackContent () {
 						</Row>
 						<Select
 							label={tr('Category', 'التصنيف')}
+							focusRequest={actions.fieldErrors}
+							error={actions.fieldErrors['draft.category']}
 							value={draft.category}
 							required
 							options={CATEGORIES[draft.type].map((value) => ({
@@ -1103,20 +1110,25 @@ function FeedbackContent () {
 								label: categoryLabels[value],
 							}))}
 							onChange={(category) => {
+								actions.clearField('draft.category')
 								if (!isLocked) update({ category })
 							}}
 						/>
 						<Field
 							label={tr('Subject (optional)', 'الموضوع (اختياري)')}
+							focusRequest={actions.fieldErrors}
+							error={actions.fieldErrors['draft.subject']}
 							value={draft.subject}
-							onChangeText={(subject) => update({ subject })}
+							onChangeText={actions.edit('draft.subject', (subject) => update({ subject }))}
 							maxLength={120}
 							editable={!actions.isBusy}
 						/>
 						<Field
 							label={tr('Message', 'التفاصيل')}
+							focusRequest={actions.fieldErrors}
+							error={actions.fieldErrors['draft.message']}
 							value={draft.message}
-							onChangeText={(message) => update({ message })}
+							onChangeText={actions.edit('draft.message', (message) => update({ message }))}
 							multiline
 							maxLength={4000}
 							style={{ minHeight: 120, textAlignVertical: 'top' }}
